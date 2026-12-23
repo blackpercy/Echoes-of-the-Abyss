@@ -958,7 +958,7 @@
                 cx.fillStyle = f.color || (f.crit ? '#f2b84b' : '#e8e6df');
                 cx.font = `${f.big || f.crit ? 700 : 500} ${f.big || f.crit ? 15 : 12}px system-ui`;
                 const x = f.x !== undefined ? f.x : colX(f.col, s.row);
-                cx.fillText(f.text, Math.max(70, Math.min(W - 70, x)), rowY - 62 - life * 34 - (f.big ? 16 : 0));
+                cx.fillText(f.text, Math.max(70, Math.min(W - 70, x)), Math.max(12, (fight ? H - 8 : rowY - 62) - life * 34 - (f.big ? 16 : 0)));
             }
         }
         cx.globalAlpha = 1;
