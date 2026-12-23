@@ -13,11 +13,14 @@ An idle mining game for the phone. A drill rig bores down a bottomless shaft, on
   realms, and are never lost. Automation fires charges, casts spells, fishes and resurfaces by itself.
 - **Spells**: Quake, Gilding and Time Slip, paid for with mana.
 - **Echoes**: from 50 m you can resurface. The descent starts over, and the depth you reached becomes echoes
-  for permanent perks and for unearthing ten artifacts.
-- **Realms**: beyond Warden level 10 and 300 m lies a harder, richer realm where echoes are worth more.
-- **Camp**: a gift every 10 minutes, five pets (one walks with you; pet it, feed it, name it, run its errands),
+  for permanent perks and for unearthing twenty artifacts.
+- **Realms**: beyond Warden level 10 and 300 m, a monument raised with gems opens a harder, richer realm where echoes are worth more.
+- **Camp**: a gift every 10 minutes, sixteen pets (one walks with you; pet it, feed it, name it, run its errands),
   fishing in the underground lake, and thirteen cards with four tiers each.
 - **Away**: the rig keeps working for up to 8 hours while the game is closed, at half pace (more with perks).
+- **Works**: ore veins that keep giving the ore of a stratum; five statues with permanent bonuses; an
+  excavation that digs by itself for shards, carved into ten idols across three dig sites; and an observatory
+  where stardust names twelve stars, each a permanent bonus.
 - **Event**: the calendar features one of five events for three days at a time, and you may run any other
   instead. Each keeps its own tokens and rewards, and a finished track can be run again. Each changes one rule (more glowing blocks, triple grit,
   double Warden echoes, faster fishing, double drone damage) and pays tokens for one activity; tokens fill a

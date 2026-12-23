@@ -70,6 +70,16 @@
         coin: { n: 'Lucky Coin', d: L => `+${20 * L}% critical damage` },
         fossil: { n: 'Fossil Lure', d: L => `+${15 * L}% fish scales` },
         dream: { n: 'Dream Lantern', d: L => `+${5 * L}% offline pace` },
+        anvil: { n: 'Singing Anvil', d: L => `+${10 * L}% strikes per second` },
+        prism: { n: 'Card Prism', d: L => `+${15 * L}% card chance` },
+        whistle: { n: 'Bone Whistle', d: L => `+${25 * L}% pet xp` },
+        battery: { n: 'Storm Jar', d: L => `+${10 * L} mana and +${10 * L}% mana regeneration` },
+        banner: { n: 'Tattered Banner', d: L => `+${L}s to fight the Warden` },
+        sieve: { n: 'Token Sieve', d: L => `+${15 * L}% event tokens` },
+        geode: { n: 'Split Geode', d: L => `+${15 * L}% excavation shards` },
+        lens: { n: 'Smoked Lens', d: L => `+${15 * L}% stardust` },
+        keystone: { n: 'Keystone', d: L => `gates give +${50 * L}% grit` },
+        feather: { n: 'Grey Feather', d: L => `the rig works ${L} more hour${L > 1 ? 's' : ''} while you are away` },
     };
     // Skill tree: three branches, each a chain. lock: [kind, amount] must also be met.
     const SKILLS = [
@@ -100,13 +110,56 @@
     ];
     const SKILL_LIST = SKILLS.flatMap(([, nodes]) => nodes.map((n, i) => ({ id: n[0], n: n[1], d: n[2], cost: n[3], lock: n[4], prev: i ? nodes[i - 1][0] : null })));
     // Pets: one walks with you. unlock: [kind, amount].
+    // gives: what the pet raises, pw: by how much at level 0 (it grows 10% per level).
     const PETS = {
-        mole: { n: 'Burrow', kind: 'mole', d: 'damage', unlock: ['warden', 1] },
-        bat: { n: 'Echo', kind: 'bat', d: 'grit', unlock: ['warden', 2] },
-        worm: { n: 'Wick', kind: 'glowworm', d: 'drone damage', unlock: ['fish', 25] },
-        crab: { n: 'Pinch', kind: 'crab', d: 'ore', unlock: ['warden', 5] },
-        wyrm: { n: 'Cinder', kind: 'wyrm', d: 'damage and grit', unlock: ['warden', 8] },
+        mole: { n: 'Burrow', kind: 'mole', gives: ['dmg'], pw: 0.2, d: 'damage', unlock: ['warden', 1], c: '#8a6b52' },
+        bat: { n: 'Echo', kind: 'bat', gives: ['grit'], pw: 0.2, d: 'grit', unlock: ['warden', 2], c: '#6d6a8c' },
+        worm: { n: 'Wick', kind: 'glowworm', gives: ['drone'], pw: 0.2, d: 'drone damage', unlock: ['fish', 25], c: '#b6f27a' },
+        crab: { n: 'Pinch', kind: 'crab', gives: ['ore'], pw: 0.25, d: 'ore', unlock: ['warden', 5], c: '#e0705f' },
+        wyrm: { n: 'Cinder', kind: 'wyrm', gives: ['dmg', 'grit'], pw: 0.15, d: 'damage and grit', unlock: ['warden', 8], c: '#ff8a4a' },
+        otter: { n: 'Ripple', kind: 'cave otter', gives: ['scales'], pw: 0.4, d: 'fish scales', unlock: ['fish', 100], c: '#7fb7d9' },
+        magpie: { n: 'Trinket', kind: 'magpie', gives: ['tokens'], pw: 0.3, d: 'event tokens', unlock: ['trophies', 1], c: '#d9d2c0' },
+        beetle: { n: 'Scarab', kind: 'dig beetle', gives: ['shards'], pw: 0.3, d: 'excavation shards', unlock: ['dig', 10], c: '#c9a24f' },
+        moth: { n: 'Vesper', kind: 'star moth', gives: ['stardust'], pw: 0.3, d: 'stardust', unlock: ['stars', 4], c: '#c9d4ff' },
+        newt: { n: 'Spark', kind: 'storm newt', gives: ['mana'], pw: 0.4, d: 'mana regeneration', unlock: ['warden', 12], c: '#b98cf2' },
+        fox: { n: 'Ember', kind: 'ash fox', gives: ['echo'], pw: 0.15, d: 'echoes', unlock: ['resurfaced', 10], c: '#e08a4f' },
+        toad: { n: 'Bramble', kind: 'stone toad', gives: ['grit', 'ore'], pw: 0.2, d: 'grit and ore', unlock: ['cards', 20], c: '#7fa36a' },
+        hound: { n: 'Flint', kind: 'tunnel hound', gives: ['dmg', 'drone'], pw: 0.2, d: 'damage and drone damage', unlock: ['statues', 10], c: '#b9c0cc' },
+        ray: { n: 'Glide', kind: 'lake ray', gives: ['scales', 'mana'], pw: 0.3, d: 'fish scales and mana regeneration', unlock: ['fish', 300], c: '#6fe3d1' },
+        golem: { n: 'Pebble', kind: 'little golem', gives: ['dmg', 'grit', 'ore'], pw: 0.15, d: 'damage, grit and ore', unlock: ['warden', 15], c: '#9aa0ad' },
+        wisp: { n: 'Nowhere', kind: 'void wisp', gives: ['dmg', 'grit', 'drone', 'echo'], pw: 0.15, d: 'damage, grit, drone damage and echoes', unlock: ['realm', 2], c: '#f4f1e6' },
     };
+    // Excavation idols: carved from shards. site: the dig site that reveals them.
+    const IDOLS = {
+        owl: { n: 'Owl Idol', site: 1, d: L => `+${10 * L}% damage` },
+        toad: { n: 'Toad Idol', site: 1, d: L => `+${10 * L}% grit` },
+        moth: { n: 'Moth Idol', site: 1, d: L => `+${10 * L}% drone damage` },
+        hound: { n: 'Hound Idol', site: 1, d: L => `+${10 * L}% ore` },
+        serpent: { n: 'Serpent Idol', site: 1, d: L => `+${5 * L}% echoes` },
+        hare: { n: 'Hare Idol', site: 1, d: L => `+${5 * L}% strikes per second` },
+        titan: { n: 'Titan Idol', site: 2, d: L => `+${20 * L}% damage to gates and the Warden` },
+        oracle: { n: 'Oracle Idol', site: 2, d: L => `+${10 * L}% event tokens` },
+        twin: { n: 'Twin Idol', site: 3, d: L => `+${10 * L}% damage and grit` },
+        dreamer: { n: 'Dreamer Idol', site: 3, d: L => `+${10 * L}% offline pace` },
+    };
+    const idolDef = { base: 20, g: 1.5, max: 50 };
+    // Statues: permanent, paid for with two ores each.
+    const STATUES = {
+        colossus: { n: 'The Colossus', ores: [0, 1], d: L => `+${20 * L}% damage` },
+        merchant: { n: 'The Merchant', ores: [2, 3], d: L => `+${20 * L}% grit` },
+        sage: { n: 'The Sage', ores: [4, 5], d: L => `+${20 * L} mana and +${25 * L}% mana regeneration` },
+        herald: { n: 'The Herald', ores: [6, 7], d: L => `+${10 * L}% echoes` },
+        sentinel: { n: 'The Sentinel', ores: [8, 9], d: L => `+${2 * L}s to fight the Warden` },
+    };
+    const statueDef = { base: 200, g: 2, max: 10 };
+    const veinDef = { base: 20, g: 1.8, max: 25 };
+    // Stars: named in order, each a permanent bonus.
+    const STARS = [
+        ['The Lamp', '+30% damage'], ['The Pan', '+30% grit'], ['The Hive', '+30% drone damage'], ['The Pick', '+20% ore'],
+        ['The Bell', '+20% echoes'], ['The Well', '+50% mana regeneration'], ['The Anvil', '+30% damage'], ['The Scale', '+30% grit'],
+        ['The Spade', '+25% excavation shards'], ['The Wheel', '+25% event tokens'], ['The Hook', '+50% fish scales'], ['The Eye', 'double damage and grit'],
+    ];
+    const starDef = { base: 5, g: 1.8, max: STARS.length };
     const QUESTS = [
         { k: 'blocks', n: 'Break 400 blocks', goal: 400 },
         { k: 'rows', n: 'Descend 15 m', goal: 15 },
@@ -199,6 +252,7 @@
             gift: 600, codes: [],
             gems: 0, shop: {}, fast: false, tomes: 0,
             ev: { pick: null, prog: {} }, trophies: 0,
+            dig: { xp: 0, shards: 0, site: 1 }, idols: {}, statues: {}, veins: STRATA.map(() => 0), stardust: 0, stars: 0,
             row: null, target: 0,
             stats: { blocks: 0, taps: 0, time: 0, runTime: 0, chargesUsed: 0 },
             last: Date.now(), bulk: '1',
@@ -227,10 +281,10 @@
     function apply(data) {
         const f = fresh();
         s = Object.assign(fresh(), data);
-        for (const k of ['up', 'perk', 'stats', 'charges', 'cd', 'buff', 'ev']) s[k] = Object.assign(f[k], data[k]);
-        for (const k of ['ores', 'drones']) s[k] = STRATA.map((_, i) => (data[k] && data[k][i]) || 0);
+        for (const k of ['up', 'perk', 'stats', 'charges', 'cd', 'buff', 'ev', 'dig']) s[k] = Object.assign(f[k], data[k]);
+        for (const k of ['ores', 'drones', 'veins']) s[k] = STRATA.map((_, i) => (data[k] && data[k][i]) || 0);
         s.cards = f.cards.map((_, i) => (data.cards && data.cards[i]) || 0);
-        for (const k of ['skills', 'arts', 'pets', 'shop']) s[k] = data[k] || {};
+        for (const k of ['skills', 'arts', 'pets', 'shop', 'idols', 'statues']) s[k] = data[k] || {};
         s.codes = data.codes || [];
     }
     function save() {
@@ -257,7 +311,7 @@
     function evTok(id, n, per) {
         if (!evOn(id)) return;
         const p = evProg(id);
-        p.part += n / (per || 1);
+        p.part += n / (per || 1) * tokMult();
         const whole = Math.floor(p.part);
         p.part -= whole; p.tokens += whole;
     }
@@ -278,43 +332,62 @@
     function petBonus(what) {
         const id = s.pet;
         if (!id || !s.pets[id]) return 1;
-        const power = (id === 'wyrm' ? 0.15 : id === 'crab' ? 0.25 : 0.2) * (1 + 0.1 * petLevel(id));
-        const gives = { mole: ['dmg'], bat: ['grit'], worm: ['drone'], crab: ['ore'], wyrm: ['dmg', 'grit'] }[id];
-        return gives.includes(what) ? 1 + power : 1;
+        return PETS[id].gives.includes(what) ? 1 + PETS[id].pw * (1 + 0.1 * petLevel(id)) : 1;
     }
+    const idol = id => s.idols[id] || 0;
+    const statue = id => s.statues[id] || 0;
+    const star = n => s.stars >= n;
+    const digLevel = () => Math.floor(Math.sqrt(s.dig.xp / 20));
+    // What the works add to damage and to grit.
+    const worksDmg = () => (1 + 0.1 * idol('owl')) * (1 + 0.1 * idol('twin')) * (1 + 0.2 * statue('colossus')) * (star(1) ? 1.3 : 1) * (star(7) ? 1.3 : 1) * (star(12) ? 2 : 1);
+    const worksGrit = () => (1 + 0.1 * idol('toad')) * (1 + 0.1 * idol('twin')) * (1 + 0.2 * statue('merchant')) * (star(2) ? 1.3 : 1) * (star(8) ? 1.3 : 1) * (star(12) ? 2 : 1);
+    const rate = () => up('speed') * (1 + 0.05 * idol('hare')) * (1 + 0.1 * art('anvil'));
+    const oreMult = () => (1 + 0.1 * art('canary')) * petBonus('ore') * (1 + 0.1 * idol('hound')) * (star(4) ? 1.2 : 1);
+    const tokMult = () => (1 + 0.15 * art('sieve')) * (1 + 0.1 * idol('oracle')) * (star(10) ? 1.25 : 1) * petBonus('tokens');
+    const manaMax = () => 100 + 10 * art('battery') + 20 * statue('sage');
+    const manaRegen = () => (1 + 0.1 * art('battery')) * (1 + 0.25 * statue('sage')) * (star(6) ? 1.5 : 1) * petBonus('mana');
+    const wardenTime = () => 30 + art('banner') + 2 * statue('sentinel');
+    const cardChance = () => (sk('o2') ? 0.012 : 0.006) * (1 + 0.15 * art('prism'));
+    const gateGrit = () => 10 * (1 + 0.5 * art('keystone'));
+    const shardRate = () => 0.05 * (1 + 0.1 * digLevel()) * Math.pow(3, s.dig.site - 1) * (1 + 0.15 * art('geode')) * (star(9) ? 1.25 : 1) * petBonus('shards');
+    const dustRate = () => (1 + s.bestEver / 50 + (s.realm - 1) * 6) / 60 * (1 + 0.15 * art('lens')) * petBonus('stardust');
+    const veinRate = i => 0.2 * s.veins[i];
     const dmgMult = () => perk('resonance') * (1 + 0.15 * art('compass')) * cardMult('dmg') * (sk('f1') ? 1.25 : 1) * (sk('f6') ? 2 : 1)
-        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1) * (pass('dmg') ? 2 : 1) * trophyMult();
+        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1) * (pass('dmg') ? 2 : 1) * trophyMult() * worksDmg();
     const strikeDmg = () => up('power') * dmgMult();
     const critMult = () => up('critm') * (1 + 0.2 * art('coin'));
-    const gateMult = () => (1 + 0.25 * art('gatebreaker')) * (sk('f5') ? 2 : 1);
+    const gateMult = () => (1 + 0.25 * art('gatebreaker')) * (sk('f5') ? 2 : 1) * (1 + 0.2 * idol('titan'));
     const droneMult = i => 0.15 * Math.pow(3, i);
     function droneDps() {
         let m = 0;
         for (let i = 0; i < s.drones.length; i++) m += s.drones[i] * droneMult(i);
-        return m * strikeDmg() * perk('swarm') * (1 + 0.15 * art('husk')) * (sk('f3') ? 1.5 : 1) * petBonus('drone') * (evOn('swarm') ? 2 : 1);
+        return m * strikeDmg() * perk('swarm') * (1 + 0.15 * art('husk')) * (sk('f3') ? 1.5 : 1) * petBonus('drone') * (evOn('swarm') ? 2 : 1) * (1 + 0.1 * idol('moth')) * (star(3) ? 1.3 : 1);
     }
-    const avgDps = () => strikeDmg() * up('speed') * (1 + up('crit') * (critMult() - 1)) + droneDps();
+    const avgDps = () => strikeDmg() * rate() * (1 + up('crit') * (critMult() - 1)) + droneDps();
     const gritMult = () => up('yield') * perk('prospector') * (1 + 0.15 * art('scale')) * cardMult('grit') * (sk('o1') ? 1.25 : 1) * petBonus('grit')
-        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1) * (pass('grit') ? 2 : 1) * trophyMult() * (evOn('rush') ? 3 : 1);
+        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1) * (pass('grit') ? 2 : 1) * trophyMult() * (evOn('rush') ? 3 : 1) * worksGrit();
     const gritFor = d => gritAt(d) * gritMult();
     function oreAmount() {
-        const n = (perk('oresense') + (sk('o3') ? 1 : 0) + (s.buff.lure > 0 ? s.charges.lure : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
+        const n = (perk('oresense') + (sk('o3') ? 1 : 0) + (s.buff.lure > 0 ? s.charges.lure : 0)) * oreMult();
         return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
     }
-    const echoGain = () => s.depth >= 50 ? Math.floor(Math.pow(s.depth / 25, 1.5) * (1 + 0.1 * art('fork')) * (sk('o6') ? 1.25 : 1) * Math.pow(4, s.realm - 1) * (pass('echo') ? 2 : 1)) : 0;
+    const echoGain = () => s.depth >= 50 ? Math.floor(Math.pow(s.depth / 25, 1.5) * (1 + 0.1 * art('fork')) * (sk('o6') ? 1.25 : 1) * Math.pow(4, s.realm - 1) * (pass('echo') ? 2 : 1)
+        * (1 + 0.05 * idol('serpent')) * (1 + 0.1 * statue('herald')) * (star(5) ? 1.2 : 1) * petBonus('echo')) : 0;
     const chargeCd = k => CHARGES[k].cd * (sk('f4') ? 0.7 : 1) * (1 - Math.min(0.6, 0.04 * art('hourglass')));
-    const offlinePace = () => (perk('lantern') + 0.05 * art('dream')) * (pass('offline') ? 2 : 1);
-    const offlineCap = () => (pass('offline') ? 24 : sk('a5') ? 16 : 8) * 3600;
+    const offlinePace = () => (perk('lantern') + 0.05 * art('dream')) * (pass('offline') ? 2 : 1) * (1 + 0.1 * idol('dreamer'));
+    const offlineCap = () => ((pass('offline') ? 24 : sk('a5') ? 16 : 8) + art('feather')) * 3600;
     const giftEvery = () => sk('o4') ? 300 : 600;
     const wardenHp = L => 4 * Math.pow(1.115, 25 * (L + 1)) * 250;
     const skillPoints = () => Math.floor(s.bestEver / 10) + s.warden * 2 + (s.realm - 1) * 10 + s.tomes;
     const skillSpent = () => SKILL_LIST.reduce((a, n) => a + (sk(n.id) ? n.cost : 0), 0);
     function met(lock) {
         if (!lock) return true;
-        const have = { best: s.bestEver, warden: s.warden, resurfaced: s.resurfaced, fish: s.fishCaught }[lock[0]];
+        const have = { best: s.bestEver, warden: s.warden, resurfaced: s.resurfaced, fish: s.fishCaught, trophies: s.trophies, dig: digLevel(), stars: s.stars, realm: s.realm,
+            cards: s.cards.reduce((a, n) => a + n, 0), statues: Object.values(s.statues).reduce((a, n) => a + n, 0) }[lock[0]];
         return have >= lock[1];
     }
-    const lockText = lock => ({ best: `reach ${lock[1]} m`, warden: `beat Warden level ${lock[1]}`, resurfaced: `resurface ${lock[1]} times`, fish: `catch ${lock[1]} fish` }[lock[0]]);
+    const lockText = lock => ({ best: `reach ${lock[1]} m`, warden: `beat Warden level ${lock[1]}`, resurfaced: `resurface ${lock[1]} times`, fish: `catch ${lock[1]} fish`,
+        trophies: 'win an event trophy', dig: `reach excavation level ${lock[1]}`, stars: `name ${lock[1]} stars`, realm: `reach realm ${lock[1]}`, cards: `find ${lock[1]} cards`, statues: `raise statues ${lock[1]} levels in all` }[lock[0]]);
     const gritRate = () => avgDps() / hpAt(s.depth) * gritFor(s.depth);
 
     // ---------- Mining ----------
@@ -346,7 +419,7 @@
     const cardName = i => i === STRATA.length ? 'The Wanderer' : STRATA[i].n;
     function breakBlock(col, quiet) {
         const r = s.row;
-        s.grit += gritFor(r.d) * (r.gate ? 10 : 1);
+        s.grit += gritFor(r.d) * (r.gate ? gateGrit() : 1);
         s.stats.blocks++;
         quest('blocks', 1);
         evTok('rush', 1, 20);
@@ -355,7 +428,7 @@
             addOre(r.d, oreAmount());
             if (!quiet) spark(col, stratumOf(r.d).o, '+' + stratumOf(r.d).ore);
         }
-        if (Math.random() < (sk('o2') ? 0.012 : 0.006) * (r.gate ? 10 : 1)) dropCard(r.d, quiet);
+        if (Math.random() < cardChance() * (r.gate ? 10 : 1)) dropCard(r.d, quiet);
         if (resonant && resonant.col === col) bonus(col, 0.5);
         if (!quiet) { burst(col, stratumOf(r.d).c); if (r.gate) spark(col, '#f2b84b', 'GATE BROKEN'); }
         if (r.hp.every(h => h <= 0)) nextRow();
@@ -457,12 +530,12 @@
     function challenge() {
         if (fight) return;
         const max = wardenHp(s.warden);
-        fight = { hp: max, max, t: 30 };
+        fight = { hp: max, max, t: wardenTime() };
     }
     function endFight(won) {
         const L = s.warden;
         fight = null;
-        if (!won) { modal(`<h2>The Warden holds</h2><p>Thirty seconds were not enough. Dig deeper, grow stronger, and come back.</p>`); return; }
+        if (!won) { modal(`<h2>The Warden holds</h2><p>The time was not enough. Dig deeper, grow stronger, and come back.</p>`); return; }
         s.warden++;
         evTok('wrath', 25);
         const e = 2 * s.warden * (evOn('wrath') ? 2 : 1);
@@ -488,7 +561,7 @@
         const q = pool[Math.floor(Math.random() * pool.length)];
         s.quest = { k: q.k, n: q.n, goal: q.goal, prog: 0 };
     }
-    function petXp(n) { if (s.pet && s.pets[s.pet]) s.pets[s.pet].xp += n; }
+    function petXp(n) { if (s.pet && s.pets[s.pet]) s.pets[s.pet].xp += n * (1 + 0.25 * art('whistle')); }
     function petThePet() {
         if (!s.pet || s.petCd > 0) return;
         s.petCd = 60;
@@ -512,7 +585,7 @@
         if (!f || f.state !== 'bite') return;
         let roll = Math.random() / (1 + 0.1 * s.rod), pick = FISH[0];
         for (let i = FISH.length - 1; i >= 0; i--) { if (roll < FISH[i][1]) { pick = FISH[i]; break; } roll -= FISH[i][1]; }
-        const n = Math.ceil(pick[2] * (1 + 0.2 * s.rod) * (1 + 0.15 * art('fossil')));
+        const n = Math.ceil(pick[2] * (1 + 0.2 * s.rod) * (1 + 0.15 * art('fossil')) * (star(11) ? 1.5 : 1) * petBonus('scales'));
         s.scales += n; s.fishCaught++;
         quest('fish', 1);
         evTok('thaw', 3);
@@ -540,21 +613,21 @@
                 for (let i = 0; i < r.hp.length && dmg > 0; i++) {
                     const take = Math.min(dmg, r.hp[i]);
                     r.hp[i] -= take; dmg -= take;
-                    if (r.hp[i] <= 0 && take > 0) { s.grit += gritFor(r.d) * (r.gate ? 10 : 1); s.stats.blocks++; }
+                    if (r.hp[i] <= 0 && take > 0) { s.grit += gritFor(r.d) * (r.gate ? gateGrit() : 1); s.stats.blocks++; }
                 }
                 break;
             }
             left -= t;
             const alive = r.hp.filter(h => h > 0).length;
-            s.grit += gritFor(r.d) * (r.gate ? 10 : alive);
+            s.grit += gritFor(r.d) * (r.gate ? gateGrit() : alive);
             s.stats.blocks += alive;
             quest('blocks', alive);
             evTok('rush', alive, 20);
-            const n = (r.gate ? 15 : alive * up('luck')) * (perk('oresense') + (sk('o3') ? 1 : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
+            const n = (r.gate ? 15 : alive * up('luck')) * (perk('oresense') + (sk('o3') ? 1 : 0)) * oreMult();
             const i = oreIdx(r.d);
             s.ores[i] += n;
             if (i > 0) s.ores[Math.floor(Math.random() * i)] += n;
-            if (Math.random() < (sk('o2') ? 0.012 : 0.006) * (r.gate ? 10 : alive)) dropCard(r.d, true);
+            if (Math.random() < cardChance() * (r.gate ? 10 : alive)) dropCard(r.d, true);
             nextRow();
             rows++;
         }
@@ -595,6 +668,34 @@
         if (c > s.echoes) return;
         s.echoes -= c; s.perk[k] += n;
     }
+    function buyIdol(id) {
+        const L = idol(id), c = Math.ceil(costOf(idolDef, L, 1));
+        if (IDOLS[id].site > s.dig.site || L >= idolDef.max || s.dig.shards < c) return;
+        s.dig.shards -= c; s.idols[id] = L + 1;
+    }
+    const siteNeed = () => 15 * s.dig.site;
+    function newSite() {
+        if (s.dig.site >= 3 || digLevel() < siteNeed()) return;
+        s.dig.site++; s.dig.xp = 0; s.dig.shards = 0;
+        buildPanel();
+        modal(`<h2>Dig site ${s.dig.site}</h2><p>The crew moves to older ground. Shards come three times as fast here, and new idols lie in it. Your idols came with you.</p>`);
+    }
+    const statueCost = id => Math.ceil(costOf(statueDef, statue(id), 1));
+    function buyStatue(id) {
+        const c = statueCost(id), [a, b] = STATUES[id].ores;
+        if (statue(id) >= statueDef.max || s.ores[a] < c || s.ores[b] < c) return;
+        s.ores[a] -= c; s.ores[b] -= c; s.statues[id] = statue(id) + 1;
+    }
+    function buyVein(i) {
+        const c = Math.ceil(costOf(veinDef, s.veins[i], 1));
+        if (s.veins[i] >= veinDef.max || s.ores[i] < c) return;
+        s.ores[i] -= c; s.veins[i]++;
+    }
+    function buyStar() {
+        const c = Math.ceil(costOf(starDef, s.stars, 1));
+        if (s.stars >= STARS.length || s.stardust < c) return;
+        s.stardust -= c; s.stars++;
+    }
     const artCost = () => Math.ceil(3 * Math.pow(1.35, s.artRolls));
     function unearth() {
         const c = artCost();
@@ -629,9 +730,11 @@
         if (quiet) note(`Resurfaced: +${fmt(gain)} echoes`, '#6fe3d1');
         else modal(`<h2>Back in the light</h2><p>The shaft collapses behind you. You carry <b>${fmt(gain)} echoes</b> to the surface.</p><p>Spend them on perks and artifacts in the Echoes tab. They last through every descent.</p>`);
     }
-    const realmReady = () => s.warden >= 10 * s.realm && s.bestEver >= 300;
+    const monumentCost = () => 2000 * s.realm;
+    const realmReady = () => s.warden >= 10 * s.realm && s.bestEver >= 300 && s.gems >= monumentCost();
     function nextRealm() {
         if (!realmReady()) return;
+        s.gems -= monumentCost();
         s.realm++;
         s.bestEver = 0;
         clearRun(0);
@@ -694,7 +797,8 @@
         const parts = [
             [Math.min(s.bestEver, 300), 300], [s.drones.filter(n => n > 0).length, 12],
             [s.cards.reduce((a, _, i) => a + cardTier(i), 0), s.cards.length * 4],
-            [Object.keys(s.pets).length, 5], [Object.keys(s.arts).length, 10],
+            [Object.keys(s.pets).length, Object.keys(PETS).length], [Object.keys(s.arts).length, Object.keys(ARTS).length],
+            [Object.keys(s.idols).length, Object.keys(IDOLS).length], [s.stars, STARS.length], [Object.values(s.statues).reduce((a, n) => a + n, 0), 50],
             [SKILL_LIST.filter(n => sk(n.id)).length, SKILL_LIST.length],
             [Object.values(s.charges).filter(Boolean).length, 4],
             [Object.keys(SPELLS).filter(k => s.warden >= SPELLS[k].warden).length, 3],
@@ -837,7 +941,7 @@
         cx.globalAlpha = 1;
         if (s.pet) {
             const bob = Math.sin(performance.now() / 400) * 3, px = Math.min(W - 16, rigX + 44), py = ry - 20 + bob;
-            cx.fillStyle = { mole: '#8a6b52', bat: '#6d6a8c', worm: '#b6f27a', crab: '#e0705f', wyrm: '#ff8a4a' }[s.pet];
+            cx.fillStyle = PETS[s.pet] ? PETS[s.pet].c : '#8a6b52';
             cx.beginPath(); cx.ellipse(px, py, 8, 6, 0, 0, 7); cx.fill();
             cx.fillStyle = '#0b0d12'; cx.fillRect(px - 4, py - 2, 2, 2); cx.fillRect(px + 2, py - 2, 2, 2);
         }
@@ -974,14 +1078,14 @@
             }, () => buyDrone(i)));
         },
         warden() {
-            para('The Warden sleeps in the rock beside the shaft. Wake it and you have 30 seconds to break it; digging stops while you fight. Every level beaten gives echoes, 2 skill points and +10% damage for good, and some levels open something new.');
+            para('The Warden sleeps in the rock beside the shaft. Wake it and you have half a minute to break it; digging stops while you fight. Every level beaten gives echoes, 2 skill points and +10% damage for good, and some levels open something new.');
             const b = el('button', 'big');
             b.addEventListener('click', () => { challenge(); update(); });
             const info = el('div', 'stats');
             refs.push(() => {
                 b.disabled = !!fight;
                 b.textContent = fight ? 'The fight is on: tap the shaft!' : `Wake the Warden (level ${s.warden + 1})`;
-                const need = wardenHp(s.warden) / gateMult() / 30;
+                const need = wardenHp(s.warden) / gateMult() / wardenTime();
                 info.innerHTML = [
                     ['Levels beaten', s.warden], ['Its strength', fmt(wardenHp(s.warden))],
                     ['Damage per second needed', fmt(need)], ['Your damage per second', fmt(avgDps())],
@@ -992,7 +1096,7 @@
             const list = el('div', 'stats');
             refs.push(() => {
                 const rowsOpen = [[1, 'the pet Burrow, gifts every 5 min (skill), Autoloader (skill)'], [2, 'fishing and the pet Echo'], [3, 'the spell Quake'],
-                    [5, 'the spell Gilding and the pet Pinch'], [7, 'the spell Time Slip'], [8, 'the pet Cinder'], [10 * s.realm, `the way down to realm ${s.realm + 1}`]];
+                    [4, 'the excavation, in Works'], [5, 'the spell Gilding, the pet Pinch and the observatory, in Works'], [7, 'the spell Time Slip'], [8, 'the pet Cinder'], [10 * s.realm, `the way down to realm ${s.realm + 1}`]];
                 list.innerHTML = rowsOpen.map(([l, t]) => `<span>${s.warden >= l ? '✓' : 'Level ' + l}</span><span style="text-align:left">${t}</span>`).join('');
                 list.style.gridTemplateColumns = 'auto 1fr';
             });
@@ -1042,7 +1146,7 @@
             h3('Artifacts');
             row(() => ({
                 name: `Unearth an artifact<small>${Object.keys(s.arts).length} / ${Object.keys(ARTS).length} found</small>`,
-                desc: 'one of ten, at random; finding one again raises its level',
+                desc: 'one of twenty, at random; finding one again raises its level',
                 btn: `${fmt(artCost())} echoes`, off: s.echoes < artCost(),
             }), unearth, 'echo');
             const list = el('div', 'stats');
@@ -1050,8 +1154,8 @@
                 list.innerHTML = Object.keys(ARTS).filter(id => art(id)).map(id => `<span>${ARTS[id].n} · Lv ${art(id)}</span><span>${ARTS[id].d(art(id))}</span>`).join('') || '<span>No artifacts yet.</span><span></span>';
             });
             h3('Realms');
-            armed(() => realmReady() ? `Descend to realm ${s.realm + 1}` : `Realm ${s.realm + 1}: beat Warden level ${10 * s.realm} and reach 300 m`, realmReady, nextRealm);
-            para('A new realm starts the descent over like resurfacing does, and also resets your deepest depth. Its rock is far harder and richer, and echoes there are worth 4 times as much.');
+            armed(() => realmReady() ? `Raise the monument and descend to realm ${s.realm + 1} (${fmt(monumentCost())} gems)` : `Realm ${s.realm + 1}: beat Warden level ${10 * s.realm}, reach 300 m and bring ${fmt(monumentCost())} gems`, realmReady, nextRealm);
+            para('The way down is opened by a monument, raised with gems from the Store. A new realm starts the descent over like resurfacing does, and also resets your deepest depth. Its rock is far harder and richer, and echoes there are worth 4 times as much.');
         },
         camp() {
             h3('Gift');
@@ -1065,7 +1169,7 @@
                 const p = PETS[id];
                 const r = row(() => {
                     const have = s.pets[id], L = petLevel(id);
-                    const power = Math.round((id === 'wyrm' ? 15 : id === 'crab' ? 25 : 20) * (1 + 0.1 * L));
+                    const power = Math.round(p.pw * 100 * (1 + 0.1 * L));
                     return {
                         name: have ? `${have.name}<small>${p.kind} · Lv ${L}</small>` : `A ${p.kind}<small>${lockText(p.unlock)}</small>`,
                         desc: `+${power}% ${p.d}` + (have ? ` · ${Math.floor(have.xp)} xp` : ''),
@@ -1122,6 +1226,63 @@
                     return `<div class="card t${t}"><i style="background:${n ? color : '#2a3142'}"></i>${n ? cardName(i) : '???'}<br>${n ? `T${t} · ${n}${next ? '/' + next : ''}` : (i === STRATA.length ? 'anywhere' : i * GATE_EVERY + ' m')}</div>`;
                 }).join('');
             });
+        },
+        works() {
+            h3('Ore veins');
+            para('A vein keeps giving the ore of its stratum, wherever you are digging, and is never lost. Open one with that ore.');
+            STRATA.forEach((st, i) => row(() => {
+                const seen = s.bestEver >= i * GATE_EVERY || s.veins[i] > 0 || s.ores[i] > 0, L = s.veins[i], c = Math.ceil(costOf(veinDef, L, 1)), maxed = L >= veinDef.max;
+                return {
+                    name: seen ? `${st.ore} vein<small>Lv ${L} / ${veinDef.max}</small>` : `Unknown vein<small>found at ${i * GATE_EVERY} m</small>`,
+                    desc: `<b>${(veinRate(i) * 60).toFixed(0)}</b> ${st.ore} a minute` + (maxed ? '' : ` → <b>${((L + 1) * 12).toFixed(0)}</b>`),
+                    btn: maxed ? 'Maxed' : `${fmt(c)} ${st.ore}`, off: !seen || maxed || s.ores[i] < c, cls: seen ? '' : 'locked',
+                };
+            }, () => buyVein(i)));
+            h3('Statues');
+            para('Statues stand for good. Each level is paid for with two ores.');
+            for (const id in STATUES) row(() => {
+                const st = STATUES[id], L = statue(id), c = statueCost(id), [a, b] = st.ores, maxed = L >= statueDef.max;
+                return {
+                    name: `${st.n}<small>Lv ${L} / ${statueDef.max}</small>`, desc: st.d(Math.max(1, L)) + (L ? '' : ' at level 1'),
+                    btn: maxed ? 'Maxed' : `${fmt(c)} ${STRATA[a].ore}<small>and ${fmt(c)} ${STRATA[b].ore}</small>`, off: maxed || s.ores[a] < c || s.ores[b] < c,
+                };
+            }, () => buyStatue(id));
+            h3('Excavation');
+            if (s.warden < 4) para('Something is buried beside the shaft. Beat Warden level 4 to start digging it out.');
+            else {
+                const info = el('div', 'stats');
+                refs.push(() => {
+                    info.innerHTML = [['Dig site', s.dig.site + ' of 3'], ['Crew level', digLevel()], ['Shards', fmt(s.dig.shards)], ['Shards a minute', (shardRate() * 60).toFixed(1)]]
+                        .map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
+                });
+                para('The crew digs by itself, also while you are away, and learns as it goes. Shards are carved into idols.');
+                for (const id in IDOLS) row(() => {
+                    const d = IDOLS[id], L = idol(id), c = Math.ceil(costOf(idolDef, L, 1)), found = d.site <= s.dig.site;
+                    return {
+                        name: found ? `${d.n}<small>Lv ${L}</small>` : `Buried idol<small>dig site ${d.site}</small>`,
+                        desc: found ? d.d(Math.max(1, L)) + (L ? '' : ' at level 1') : 'not found yet',
+                        btn: `${fmt(c)} shards`, off: !found || s.dig.shards < c, cls: found ? '' : 'locked',
+                    };
+                }, () => buyIdol(id));
+                armed(() => s.dig.site >= 3 ? 'This is the oldest ground there is' : digLevel() >= siteNeed() ? `Move to dig site ${s.dig.site + 1}` : `Dig site ${s.dig.site + 1}: reach crew level ${siteNeed()}`,
+                    () => s.dig.site < 3 && digLevel() >= siteNeed(), newSite);
+                para('Moving to a new site starts the crew level and the shards over. Idols stay, shards come three times as fast, and new idols are found.');
+            }
+            h3('Observatory');
+            if (s.warden < 5) para('A crack in the roof shows a strip of night sky. Beat Warden level 5 to set up a telescope under it.');
+            else {
+                row(() => {
+                    const c = Math.ceil(costOf(starDef, s.stars, 1)), done = s.stars >= STARS.length;
+                    return {
+                        name: done ? 'Every star is named' : `Name a star: ${STARS[s.stars][0]}<small>${s.stars} / ${STARS.length}</small>`,
+                        desc: (done ? '' : `<b>${STARS[s.stars][1]}</b>, for good · `) + `you have <b>${fmt(s.stardust)}</b> stardust, +${(dustRate() * 60).toFixed(1)} a minute`,
+                        btn: done ? 'Done' : `${fmt(c)} stardust`, off: done || s.stardust < c,
+                    };
+                }, buyStar, 'echo');
+                const sky = el('div', 'stats');
+                refs.push(() => { sky.innerHTML = STARS.map(([n, d], i) => `<span>${i < s.stars ? '★' : '☆'} ${n}</span><span>${d}</span>`).join(''); });
+                para('Stardust gathers by itself, faster the deeper you have been.');
+            }
         },
         event() {
             const head = el('div', 'row active', '<div class="info"><div class="name"></div><div class="desc"></div></div>');
@@ -1265,10 +1426,10 @@
         $('grit').textContent = fmt(s.grit);
         $('echoWrap').hidden = !(s.echoTotal > 0);
         $('echoes').textContent = fmt(s.echoes);
-        const sig = s.ores.map(n => n > 0 ? fmt(n) : '').join('|') + '|' + fmt(s.scales);
+        const sig = s.ores.map(n => n >= 1 ? fmt(Math.floor(n)) : '').join('|') + '|' + fmt(s.scales);
         if (sig !== oreSig) {
             oreSig = sig;
-            $('ores').innerHTML = s.ores.map((n, i) => n > 0 ? `<span class="ore"><i style="background:${STRATA[i].o}"></i>${fmt(n)} ${STRATA[i].ore}</span>` : '').join('')
+            $('ores').innerHTML = s.ores.map((n, i) => n >= 1 ? `<span class="ore"><i style="background:${STRATA[i].o}"></i>${fmt(Math.floor(n))} ${STRATA[i].ore}</span>` : '').join('')
                 + (s.scales > 0 ? `<span class="ore"><i style="background:#7fb7d9"></i>${fmt(s.scales)} scales</span>` : '');
         }
         const ping = {
@@ -1304,7 +1465,13 @@
     function timers(dt) {
         for (const k in s.cd) s.cd[k] = Math.max(0, s.cd[k] - dt);
         for (const k in s.buff) s.buff[k] = Math.max(0, s.buff[k] - dt);
-        s.mana = Math.min(100, s.mana + dt);
+        s.mana = Math.min(manaMax(), s.mana + dt * manaRegen());
+        // The works: excavation from Warden level 4, veins always, stardust from Warden level 5.
+        if (s.warden >= 4) { s.dig.xp += dt; s.dig.shards += shardRate() * dt; }
+        for (let i = 0; i < s.veins.length; i++) if (s.veins[i]) s.ores[i] += veinRate(i) * dt;
+        if (s.warden >= 5) s.stardust += dustRate() * dt;
+        // A pet joins as soon as its condition is met.
+        for (const id in PETS) if (!s.pets[id] && met(PETS[id].unlock)) givePet(id);
         s.gift = Math.max(0, s.gift - dt);
         s.petCd = Math.max(0, s.petCd - dt);
         if (s.pet && sk('a2') && s.petCd <= 0) petThePet();
@@ -1320,8 +1487,8 @@
         s.stats.time += dt; s.stats.runTime += dt;
         timers(dt);
         if (sk('a1')) for (const k in CHARGES) if (s.charges[k] && s.cd[k] <= 0) useCharge(k);
-        if (sk('a3')) { if (s.buff.quake <= 0) castSpell('quake'); if (s.buff.midas <= 0 && s.mana >= 90) castSpell('midas'); }
-        strikeAcc += dt * up('speed');
+        if (sk('a3')) { if (s.buff.quake <= 0) castSpell('quake'); if (s.buff.midas <= 0 && s.mana >= manaMax() * 0.9) castSpell('midas'); }
+        strikeAcc += dt * rate();
         let n = Math.floor(strikeAcc);
         strikeAcc -= n;
         if (n > 6) { hit(strikeDmg() * (1 + up('crit') * (critMult() - 1)) * (n - 6), true); n = 6; }
@@ -1343,7 +1510,7 @@
             nextResonant = (40 + Math.random() * 30) / (evOn('meteor') ? 5 : 1);
         }
         if (s.autoAscent && sk('a6') && !fight && echoGain() > 0 && s.stats.runTime - s.lastDeeper > 120) resurface(true);
-        scroll = Math.max(0, scroll - dt * Math.max(6, up('speed') * 2));
+        scroll = Math.max(0, scroll - dt * Math.max(6, rate() * 2));
         strikeAnim = Math.max(0, strikeAnim - dt * 9);
     }
     function away(seconds, announce) {
@@ -1383,6 +1550,6 @@
     // For tests and the curious.
     window.abyss = {
         get s() { return s; }, get fight() { return fight; }, step, simulate, avgDps, buyUp, buyDrone, buyPerk, buyCharge, buySkill, useCharge, castSpell,
-        challenge, resurface, nextRealm, unearth, getPass, buyGemItem, claimEvent, event, pickEvent, rerunEvent, evProg, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
+        challenge, resurface, nextRealm, unearth, getPass, buyGemItem, buyIdol, buyStatue, buyVein, buyStar, newSite, claimEvent, event, pickEvent, rerunEvent, evProg, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
     };
 })();
