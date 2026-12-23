@@ -100,3 +100,53 @@ a { color: var(--lamp); }
 #modal p { margin: 6px 0; color: var(--dim); }
 #modal p b { color: var(--text); }
 #modal button { margin-top: 14px; width: 100%; background: var(--lamp); color: #1a1407; border: 0; border-radius: 8px; padding: 10px; font-weight: 700; }
+
+/* Tabs scroll sideways now that there are seven. */
+#tabs { overflow-x: auto; scrollbar-width: none; }
+#tabs::-webkit-scrollbar { display: none; }
+#tabs button { flex: 0 0 auto; padding: 10px 12px; white-space: nowrap; }
+
+/* Charges, spells and the gift, under the shaft. */
+#actions { display: flex; gap: 6px; padding: 6px 16px 0; flex: 0 0 auto; overflow-x: auto; scrollbar-width: none; min-height: 0; }
+#actions:empty { display: none; }
+#actions::-webkit-scrollbar { display: none; }
+.act {
+    position: relative; overflow: hidden; flex: 0 0 auto;
+    background: var(--panel); border: 1px solid var(--lamp); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; font-weight: 600; min-width: 62px; text-align: center;
+}
+.act.spell { border-color: #b98cf2; }
+.act.gift { border-color: var(--echo); color: var(--echo); }
+.act:disabled { border-color: var(--line); color: var(--dim); }
+.act i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--lamp); }
+.act.spell i { background: #b98cf2; }
+.act.lit { background: #3a2f14; }
+.bar { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; margin: 6px 0 10px; }
+.bar i { display: block; height: 100%; background: var(--lamp); }
+.bar.mana i { background: #b98cf2; }
+
+/* Skill tree: three branches side by side. */
+.tree { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.tree h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); text-align: center; }
+.node {
+    display: block; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 4px; font-size: 12px; margin-bottom: 14px; position: relative; color: var(--dim);
+}
+.node:not(:last-child)::after { content: ""; position: absolute; left: 50%; bottom: -15px; width: 1px; height: 14px; background: var(--line); }
+.node.open { border-color: var(--lamp); color: var(--text); }
+.node.own { background: #26341f; border-color: #6fbf5a; color: var(--text); }
+.node.sel { outline: 2px solid var(--echo); }
+
+/* Cards. */
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 4px; text-align: center; font-size: 11px; color: var(--dim); }
+.card.t1 { color: var(--text); }
+.card.t2 { border-color: #b9c0cc; color: var(--text); }
+.card.t3 { border-color: var(--lamp); color: var(--text); }
+.card.t4 { border-color: var(--echo); color: var(--text); background: #14262a; }
+.card i { display: block; width: 14px; height: 14px; margin: 0 auto 4px; border-radius: 3px; transform: rotate(45deg); }
+.row.active { border-color: var(--lamp); }
+.mini { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 11px; margin-left: 6px; }
+input[type=text] { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; margin-bottom: 8px; }
+
+[hidden] { display: none !important; }

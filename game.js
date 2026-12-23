@@ -1,5 +1,7 @@
 // Echoes of the Abyss: an idle descent. A drill rig bores down a bottomless shaft, one row of blocks at a time.
-// Blocks give grit (for the rig) and ores (for drones); resurfacing trades depth for echoes and permanent perks.
+// Blocks give grit (for the rig) and ores (for drones and charges). Around that loop: the Warden (a boss with
+// levels), charges and spells, a skill tree, cards, pets, fishing, gifts, and two kinds of reset: resurfacing for
+// echoes (perks and artifacts) and descending to a new realm.
 'use strict';
 (() => {
     // ---------- Data ----------
@@ -41,11 +43,80 @@
         swarm: { n: 'Hive Mind', d: 'drone damage', base: 1, g: 1.6, max: Infinity, eff: L => 1 + 0.5 * L, f: v => '×' + v.toFixed(1) },
         oresense: { n: 'Ore Sense', d: 'ore per drop', base: 2, g: 2, max: 20, eff: L => 1 + L, f: v => '' + v },
         headstart: { n: 'Old Tunnels', d: 'starting depth', base: 3, g: 1.8, max: 12, eff: L => 25 * L, f: v => v + ' m' },
-        lantern: { n: 'Night Lantern', d: 'offline efficiency', base: 2, g: 2, max: 5, eff: L => 0.5 + 0.1 * L, f: v => Math.round(v * 100) + '%' },
+        lantern: { n: 'Night Lantern', d: 'offline pace', base: 2, g: 2, max: 5, eff: L => 0.5 + 0.1 * L, f: v => Math.round(v * 100) + '%' },
     };
+    // Charges: thrown by hand (or by the Autoloader skill). Unlocked and levelled in the Workshop with one ore each.
+    const CHARGES = {
+        blast: { n: 'Blast', ore: 1, cd: 20, d: L => `hits every block in the row for ${20 + 10 * L}× a strike` },
+        bore: { n: 'Bore', ore: 2, cd: 45, d: L => `drives ${150 + 75 * L}× a strike straight down, through rows` },
+        flare: { n: 'Flare', ore: 3, cd: 90, d: L => `×${(2 + 0.2 * L).toFixed(1)} grit for 15 seconds` },
+        lure: { n: 'Lure', ore: 4, cd: 120, d: L => `every block drops ore for 20 seconds, +${L} ore each` },
+    };
+    // Spells: cost mana, unlocked by Warden levels.
+    const SPELLS = {
+        quake: { n: 'Quake', mana: 40, warden: 3, d: '×3 damage for 12 seconds' },
+        midas: { n: 'Gilding', mana: 50, warden: 5, d: '×4 grit for 15 seconds' },
+        skip: { n: 'Time Slip', mana: 80, warden: 7, d: 'three minutes of digging, at once' },
+    };
+    // Artifacts: unearthed with echoes, one at random each time; a repeat adds a level.
+    const ARTS = {
+        compass: { n: 'Cracked Compass', d: L => `+${15 * L}% damage` },
+        scale: { n: 'Brass Scale', d: L => `+${15 * L}% grit` },
+        husk: { n: "Queen's Husk", d: L => `+${15 * L}% drone damage` },
+        canary: { n: "Miner's Canary", d: L => `+${10 * L}% ore` },
+        hourglass: { n: 'Cave Hourglass', d: L => `charges recharge ${Math.min(60, 4 * L)}% faster` },
+        fork: { n: 'Tuning Fork', d: L => `+${10 * L}% echoes` },
+        gatebreaker: { n: 'Gatebreaker', d: L => `+${25 * L}% damage to gates and the Warden` },
+        coin: { n: 'Lucky Coin', d: L => `+${20 * L}% critical damage` },
+        fossil: { n: 'Fossil Lure', d: L => `+${15 * L}% fish scales` },
+        dream: { n: 'Dream Lantern', d: L => `+${5 * L}% offline pace` },
+    };
+    // Skill tree: three branches, each a chain. lock: [kind, amount] must also be met.
+    const SKILLS = [
+        ['Force', [
+            ['f1', 'Heavy Hands', '+25% damage', 1],
+            ['f2', 'Tap Mastery', 'your own taps hit 3 times as hard', 1],
+            ['f3', 'Overclock', '+50% drone damage', 2, ['best', 75]],
+            ['f4', 'Demolitions', 'charges recharge 30% faster', 2, ['warden', 2]],
+            ['f5', 'Executioner', 'double damage to gates and the Warden', 3, ['best', 150]],
+            ['f6', 'Titan Bit', 'double damage', 4, ['warden', 6]],
+        ]],
+        ['Fortune', [
+            ['o1', 'Keen Eyes', '+25% grit', 1],
+            ['o2', 'Card Shark', 'cards drop twice as often', 1, ['best', 50]],
+            ['o3', 'Rich Veins', '+1 ore per drop', 2],
+            ['o4', 'Open Hands', 'a gift every 5 minutes instead of 10', 2, ['warden', 1]],
+            ['o5', 'Angler', 'fish bite 40% sooner', 2, ['warden', 2]],
+            ['o6', 'Echo Chamber', '+25% echoes', 4, ['best', 200]],
+        ]],
+        ['Automation', [
+            ['a1', 'Autoloader', 'charges fire by themselves', 2, ['warden', 1]],
+            ['a2', 'Familiar', 'your pet is petted by itself', 1, ['warden', 1]],
+            ['a3', 'Spellweaver', 'spells cast by themselves', 2, ['warden', 4]],
+            ['a4', 'Auto-reel', 'the line casts and reels by itself', 2, ['warden', 2]],
+            ['a5', 'Long Shift', 'the rig works 16 hours while you are away, not 8', 2, ['best', 100]],
+            ['a6', 'Auto-ascent', 'resurfaces by itself when stuck for 2 minutes (switch in Echoes)', 3, ['resurfaced', 3]],
+        ]],
+    ];
+    const SKILL_LIST = SKILLS.flatMap(([, nodes]) => nodes.map((n, i) => ({ id: n[0], n: n[1], d: n[2], cost: n[3], lock: n[4], prev: i ? nodes[i - 1][0] : null })));
+    // Pets: one walks with you. unlock: [kind, amount].
+    const PETS = {
+        mole: { n: 'Burrow', kind: 'mole', d: 'damage', unlock: ['warden', 1] },
+        bat: { n: 'Echo', kind: 'bat', d: 'grit', unlock: ['warden', 2] },
+        worm: { n: 'Wick', kind: 'glowworm', d: 'drone damage', unlock: ['fish', 25] },
+        crab: { n: 'Pinch', kind: 'crab', d: 'ore', unlock: ['warden', 5] },
+        wyrm: { n: 'Cinder', kind: 'wyrm', d: 'damage and grit', unlock: ['warden', 8] },
+    };
+    const QUESTS = [
+        { k: 'blocks', n: 'Break 400 blocks', goal: 400 },
+        { k: 'rows', n: 'Descend 15 m', goal: 15 },
+        { k: 'fish', n: 'Catch 4 fish', goal: 4 },
+        { k: 'charges', n: 'Use 6 charges', goal: 6 },
+    ];
+    const FISH = [['Mudskipper', 0.70, 1], ['Lantern Eel', 0.22, 4], ['Glass Pike', 0.07, 15], ['Abyssal King', 0.01, 100]];
+    const CARD_TIERS = [1, 5, 20, 60];
+    const CODES = { LANTERN: 'echoes', DEEPER: 'ore', FISHFRIEND: 'scales' };
 
-    const hpAt = d => 4 * Math.pow(1.115, d);
-    const gritAt = d => Math.pow(1.095, d);
     const isGate = d => d % GATE_EVERY === GATE_EVERY - 1;
     const stratumIdx = d => Math.floor(d / GATE_EVERY);
     const stratumOf = d => STRATA[Math.min(stratumIdx(d), STRATA.length - 1)];
@@ -65,10 +136,10 @@
         const v = n / Math.pow(1000, e);
         return (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.floor(v)) + SUFFIX[e];
     }
-    function fmtTime(s) {
-        s = Math.floor(s);
-        const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-        return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+    function fmtTime(sec) {
+        sec = Math.max(0, Math.floor(sec));
+        const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60);
+        return h ? `${h}h ${m}m` : m ? `${m}m ${sec % 60}s` : `${sec}s`;
     }
     // Cost of n levels starting at level L, and how many levels a budget buys.
     const costOf = (def, L, n) => def.base * Math.pow(def.g, L) * (Math.pow(def.g, n) - 1) / (def.g - 1);
@@ -81,16 +152,29 @@
     function fresh() {
         return {
             grit: 0, ores: STRATA.map(() => 0), drones: STRATA.map(() => 0),
-            depth: 0, best: 0, bestEver: 0,
+            depth: 0, best: 0, bestEver: 0, realm: 1,
             up: { power: 0, speed: 0, crit: 0, critm: 0, yield: 0, luck: 0 },
             perk: { resonance: 0, prospector: 0, swarm: 0, oresense: 0, headstart: 0, lantern: 0 },
-            echoes: 0, echoTotal: 0, resurfaced: 0,
+            echoes: 0, echoTotal: 0, resurfaced: 0, autoAscent: false, lastDeeper: 0,
+            charges: { blast: 0, bore: 0, flare: 0, lure: 0 }, cd: { blast: 0, bore: 0, flare: 0, lure: 0 },
+            buff: { flare: 0, lure: 0, quake: 0, midas: 0 }, mana: 0,
+            warden: 0, skills: {}, arts: {}, artRolls: 0,
+            cards: STRATA.map(() => 0).concat(0),
+            pets: {}, pet: null, petCd: 0, quest: null,
+            scales: 0, rod: 0, fishCaught: 0, fishing: null,
+            gift: 600, codes: [],
             row: null, target: 0,
-            stats: { blocks: 0, taps: 0, time: 0, runTime: 0 },
+            stats: { blocks: 0, taps: 0, time: 0, runTime: 0, chargesUsed: 0 },
             last: Date.now(), bulk: '1',
         };
     }
     let s = fresh();
+    let fight = null;   // { hp, max, t } while the Warden is being fought; never saved
+
+    const realmHp = () => Math.pow(5000, s.realm - 1);
+    const realmGrit = () => Math.pow(2000, s.realm - 1);
+    const hpAt = d => 4 * Math.pow(1.115, d) * realmHp();
+    const gritAt = d => Math.pow(1.095, d) * realmGrit();
 
     function makeRow(d) {
         const gate = isGate(d);
@@ -106,11 +190,12 @@
     }
     function apply(data) {
         const f = fresh();
-        s = Object.assign(f, data);
-        s.up = Object.assign(fresh().up, data.up);
-        s.perk = Object.assign(fresh().perk, data.perk);
-        s.stats = Object.assign(fresh().stats, data.stats);
+        s = Object.assign(fresh(), data);
+        for (const k of ['up', 'perk', 'stats', 'charges', 'cd', 'buff']) s[k] = Object.assign(f[k], data[k]);
         for (const k of ['ores', 'drones']) s[k] = STRATA.map((_, i) => (data[k] && data[k][i]) || 0);
+        s.cards = f.cards.map((_, i) => (data.cards && data.cards[i]) || 0);
+        for (const k of ['skills', 'arts', 'pets']) s[k] = data[k] || {};
+        s.codes = data.codes || [];
     }
     function save() {
         s.last = Date.now();
@@ -120,16 +205,61 @@
     // ---------- Derived values ----------
     const up = k => UPS[k].eff(s.up[k]);
     const perk = k => PERKS[k].eff(s.perk[k]);
-    const strikeDmg = () => up('power') * perk('resonance');
+    const sk = id => !!s.skills[id];
+    const art = id => s.arts[id] || 0;
+    const cardTier = i => { let t = 0; for (const n of CARD_TIERS) if (s.cards[i] >= n) t++; return t; };
+    // Even cards raise damage, odd cards raise grit, the last one (the Wanderer) raises both.
+    function cardMult(kind) {
+        let m = 1;
+        for (let i = 0; i < s.cards.length; i++) {
+            const t = cardTier(i);
+            if (i === STRATA.length) m *= 1 + 0.05 * t;
+            else if ((i % 2 === 0) === (kind === 'dmg')) m *= 1 + 0.1 * t;
+        }
+        return m;
+    }
+    const petLevel = id => s.pets[id] ? Math.floor(Math.sqrt(s.pets[id].xp / 10)) : 0;
+    function petBonus(what) {
+        const id = s.pet;
+        if (!id || !s.pets[id]) return 1;
+        const power = (id === 'wyrm' ? 0.15 : id === 'crab' ? 0.25 : 0.2) * (1 + 0.1 * petLevel(id));
+        const gives = { mole: ['dmg'], bat: ['grit'], worm: ['drone'], crab: ['ore'], wyrm: ['dmg', 'grit'] }[id];
+        return gives.includes(what) ? 1 + power : 1;
+    }
+    const dmgMult = () => perk('resonance') * (1 + 0.15 * art('compass')) * cardMult('dmg') * (sk('f1') ? 1.25 : 1) * (sk('f6') ? 2 : 1)
+        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1);
+    const strikeDmg = () => up('power') * dmgMult();
+    const critMult = () => up('critm') * (1 + 0.2 * art('coin'));
+    const gateMult = () => (1 + 0.25 * art('gatebreaker')) * (sk('f5') ? 2 : 1);
     const droneMult = i => 0.15 * Math.pow(3, i);
     function droneDps() {
         let m = 0;
         for (let i = 0; i < s.drones.length; i++) m += s.drones[i] * droneMult(i);
-        return m * strikeDmg() * perk('swarm');
+        return m * strikeDmg() * perk('swarm') * (1 + 0.15 * art('husk')) * (sk('f3') ? 1.5 : 1) * petBonus('drone');
     }
-    const avgDps = () => strikeDmg() * up('speed') * (1 + up('crit') * (up('critm') - 1)) + droneDps();
-    const gritFor = d => gritAt(d) * up('yield') * perk('prospector');
-    const echoGain = () => s.depth >= 50 ? Math.floor(Math.pow(s.depth / 25, 1.5)) : 0;
+    const avgDps = () => strikeDmg() * up('speed') * (1 + up('crit') * (critMult() - 1)) + droneDps();
+    const gritMult = () => up('yield') * perk('prospector') * (1 + 0.15 * art('scale')) * cardMult('grit') * (sk('o1') ? 1.25 : 1) * petBonus('grit')
+        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1);
+    const gritFor = d => gritAt(d) * gritMult();
+    function oreAmount() {
+        const n = (perk('oresense') + (sk('o3') ? 1 : 0) + (s.buff.lure > 0 ? s.charges.lure : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
+        return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    }
+    const echoGain = () => s.depth >= 50 ? Math.floor(Math.pow(s.depth / 25, 1.5) * (1 + 0.1 * art('fork')) * (sk('o6') ? 1.25 : 1) * Math.pow(4, s.realm - 1)) : 0;
+    const chargeCd = k => CHARGES[k].cd * (sk('f4') ? 0.7 : 1) * (1 - Math.min(0.6, 0.04 * art('hourglass')));
+    const offlinePace = () => perk('lantern') + 0.05 * art('dream');
+    const offlineCap = () => (sk('a5') ? 16 : 8) * 3600;
+    const giftEvery = () => sk('o4') ? 300 : 600;
+    const wardenHp = L => 4 * Math.pow(1.115, 25 * (L + 1)) * 250;
+    const skillPoints = () => Math.floor(s.bestEver / 10) + s.warden * 2 + (s.realm - 1) * 10;
+    const skillSpent = () => SKILL_LIST.reduce((a, n) => a + (sk(n.id) ? n.cost : 0), 0);
+    function met(lock) {
+        if (!lock) return true;
+        const have = { best: s.bestEver, warden: s.warden, resurfaced: s.resurfaced, fish: s.fishCaught }[lock[0]];
+        return have >= lock[1];
+    }
+    const lockText = lock => ({ best: `reach ${lock[1]} m`, warden: `beat Warden level ${lock[1]}`, resurfaced: `resurface ${lock[1]} times`, fish: `catch ${lock[1]} fish` }[lock[0]]);
+    const gritRate = () => avgDps() / hpAt(s.depth) * gritFor(s.depth);
 
     // ---------- Mining ----------
     let fx = [];          // floating texts and sparks, for the canvas only
@@ -149,50 +279,61 @@
         if (r.hp[s.target] > 0) return;
         s.target = r.hp.findIndex(h => h > 0);
     }
+    function quest(kind, n) {
+        if (s.quest && s.quest.k === kind && s.quest.prog < s.quest.goal) s.quest.prog = Math.min(s.quest.goal, s.quest.prog + n);
+    }
+    function dropCard(d, quiet) {
+        const i = Math.random() < 0.1 ? STRATA.length : oreIdx(d);
+        s.cards[i]++;
+        if (!quiet) note(`Card found: ${cardName(i)}`, '#6fe3d1');
+    }
+    const cardName = i => i === STRATA.length ? 'The Wanderer' : STRATA[i].n;
     function breakBlock(col, quiet) {
         const r = s.row;
-        const mult = r.gate ? 10 : 1;
-        const g = gritFor(r.d) * mult;
-        s.grit += g;
+        s.grit += gritFor(r.d) * (r.gate ? 10 : 1);
         s.stats.blocks++;
-        if (r.gate) addOre(r.d, 15 * perk('oresense'));
-        else if (Math.random() < up('luck')) {
-            addOre(r.d, perk('oresense'));
+        quest('blocks', 1);
+        if (r.gate) addOre(r.d, 15 * oreAmount());
+        else if (s.buff.lure > 0 || Math.random() < up('luck')) {
+            addOre(r.d, oreAmount());
             if (!quiet) spark(col, stratumOf(r.d).o, '+' + stratumOf(r.d).ore);
         }
-        if (resonant && resonant.col === col) { bonus(col, 0.5); }
+        if (Math.random() < (sk('o2') ? 0.012 : 0.006) * (r.gate ? 10 : 1)) dropCard(r.d, quiet);
+        if (resonant && resonant.col === col) bonus(col, 0.5);
         if (!quiet) { burst(col, stratumOf(r.d).c); if (r.gate) spark(col, '#f2b84b', 'GATE BROKEN'); }
         if (r.hp.every(h => h <= 0)) nextRow();
         else pickTarget();
     }
     function nextRow() {
         s.depth++;
-        if (s.depth > s.best) s.best = s.depth;
+        quest('rows', 1);
+        if (s.depth > s.best) { s.best = s.depth; s.lastDeeper = s.stats.runTime; }
         if (s.depth > s.bestEver) s.bestEver = s.depth;
         s.row = makeRow(s.depth);
         s.target = 0;
         resonant = null;
         scroll = 1;
     }
-    // Deals damage to the target, carrying what is left over into the next blocks. Returns rows cleared.
+    // Deals damage to the Warden when one is being fought, otherwise to the target block, carrying what is left
+    // over into the next blocks.
     function hit(amount, quiet) {
+        if (fight) { fight.hp -= amount * gateMult(); return; }
         let guard = 400;
         while (amount > 0 && guard-- > 0) {
             const r = s.row;
             pickTarget();
-            const col = s.target;
-            const take = Math.min(amount, r.hp[col]);
+            const col = s.target, gm = r.gate ? gateMult() : 1;
+            const take = Math.min(amount * gm, r.hp[col]);
             r.hp[col] -= take;
-            amount -= take;
+            amount -= take / gm;
             if (r.hp[col] <= 1e-9) { r.hp[col] = 0; breakBlock(col, quiet); }
         }
     }
     function strike(fromTap) {
         const critical = Math.random() < up('crit');
-        const dmg = strikeDmg() * (critical ? up('critm') : 1);
-        pickTarget();
-        const col = s.target;
-        if (fx.length < 40) fx.push({ t: 0, col, text: fmt(dmg), crit: critical, y: 0 });
+        const dmg = strikeDmg() * (critical ? critMult() : 1) * (fromTap && sk('f2') ? 3 : 1);
+        if (!fight) pickTarget();
+        if (fx.length < 40) fx.push({ t: 0, col: fight ? 1.5 : s.target, text: fmt(dmg), crit: critical });
         strikeAnim = 1;
         hit(dmg, false);
         if (fromTap) s.stats.taps++;
@@ -200,10 +341,127 @@
     function bonus(col, share) {
         const g = gritFor(s.row.d) * 60 * share;
         s.grit += g;
-        addOre(s.row.d, 3 * perk('oresense'));
-        fx = fx.filter(f => !f.big);
-        fx.push({ t: 0, col, text: 'RESONANCE +' + fmt(g), crit: true, y: 0, big: true });
+        addOre(s.row.d, 3 * oreAmount());
+        note('RESONANCE +' + fmt(g), '#f2b84b');
         resonant = null;
+    }
+
+    // ---------- Charges, spells, gifts ----------
+    function useCharge(k) {
+        const L = s.charges[k];
+        if (!L || s.cd[k] > 0) return;
+        s.cd[k] = chargeCd(k);
+        s.stats.chargesUsed++;
+        quest('charges', 1);
+        if (k === 'blast') {
+            const dmg = strikeDmg() * (20 + 10 * L);
+            if (fight) hit(dmg * COLS, true);
+            else {
+                const r = s.row, cols = r.hp.map((h, i) => h > 0 ? i : -1).filter(i => i >= 0);
+                for (const c of cols) {
+                    if (s.row !== r) break;
+                    const take = Math.min(dmg * (r.gate ? gateMult() * COLS : 1), r.hp[c]);
+                    r.hp[c] -= take;
+                    if (r.hp[c] <= 1e-9) { r.hp[c] = 0; s.target = c; breakBlock(c, false); }
+                }
+            }
+            note('BLAST', '#ff8a4a');
+        } else if (k === 'bore') {
+            hit(strikeDmg() * (150 + 75 * L), false);
+            note('BORE', '#ff8a4a');
+        } else if (k === 'flare') { s.buff.flare = 15; note('FLARE', '#f6cf57'); }
+        else { s.buff.lure = 20; note('LURE', '#9fe6f7'); }
+    }
+    function castSpell(k) {
+        const sp = SPELLS[k];
+        if (s.warden < sp.warden || s.mana < sp.mana || (k === 'skip' && fight)) return;
+        s.mana -= sp.mana;
+        if (k === 'quake') s.buff.quake = 12;
+        else if (k === 'midas') s.buff.midas = 15;
+        else { const res = simulate(180, 1); note(`TIME SLIP +${res.rows} m`, '#b98cf2'); return; }
+        note(sp.n.toUpperCase(), '#b98cf2');
+    }
+    function openGift() {
+        if (s.gift > 0) return;
+        s.gift = giftEvery();
+        const roll = Math.random();
+        let text;
+        if (roll < 0.1) { const before = s.cards.slice(); dropCard(s.depth, true); text = 'a card: ' + cardName(s.cards.findIndex((n, i) => n !== before[i])); }
+        else if (roll < 0.35 && s.warden >= 2) { const n = 5 + Math.floor(Math.random() * 10); s.scales += n; text = n + ' fish scales'; }
+        else if (roll < 0.65) { const n = 10 * oreAmount(); addOre(s.depth, n); text = `${n} ${stratumOf(s.depth).ore}`; }
+        else { const g = Math.max(gritFor(s.depth) * 40, gritRate() * 300); s.grit += g; text = fmt(g) + ' grit'; }
+        note('Gift: ' + text, '#6fe3d1');
+    }
+
+    // ---------- The Warden ----------
+    function challenge() {
+        if (fight) return;
+        const max = wardenHp(s.warden);
+        fight = { hp: max, max, t: 30 };
+    }
+    function endFight(won) {
+        const L = s.warden;
+        fight = null;
+        if (!won) { modal(`<h2>The Warden holds</h2><p>Thirty seconds were not enough. Dig deeper, grow stronger, and come back.</p>`); return; }
+        s.warden++;
+        const e = 2 * s.warden;
+        s.echoes += e; s.echoTotal += e;
+        const unlocked = [];
+        for (const id in PETS) if (PETS[id].unlock[0] === 'warden' && PETS[id].unlock[1] === s.warden) { givePet(id); unlocked.push(`the pet ${PETS[id].n}`); }
+        for (const k in SPELLS) if (SPELLS[k].warden === s.warden) unlocked.push(`the spell ${SPELLS[k].n}`);
+        if (s.warden === 2) unlocked.push('fishing, in the Camp');
+        if (s.warden === 10 * s.realm) unlocked.push('the way down to the next realm, in Echoes');
+        buildPanel();
+        modal(`<h2>The Warden yields</h2><p>Level ${L + 1} is beaten. You take <b>${e} echoes</b>, <b>2 skill points</b> and <b>+10% damage</b> for good.</p>${unlocked.length ? `<p>Unlocked: <b>${unlocked.join(', ')}</b>.</p>` : ''}`);
+    }
+
+    // ---------- Pets and fishing ----------
+    function givePet(id) {
+        if (s.pets[id]) return;
+        s.pets[id] = { xp: 0, name: PETS[id].n };
+        if (!s.pet) s.pet = id;
+        if (!s.quest) newQuest();
+    }
+    function newQuest() {
+        const pool = QUESTS.filter(q => q.k !== 'fish' || s.warden >= 2).filter(q => q.k !== 'charges' || Object.values(s.charges).some(Boolean));
+        const q = pool[Math.floor(Math.random() * pool.length)];
+        s.quest = { k: q.k, n: q.n, goal: q.goal, prog: 0 };
+    }
+    function petXp(n) { if (s.pet && s.pets[s.pet]) s.pets[s.pet].xp += n; }
+    function petThePet() {
+        if (!s.pet || s.petCd > 0) return;
+        s.petCd = 60;
+        petXp(5);
+    }
+    function claimQuest() {
+        if (!s.quest || s.quest.prog < s.quest.goal) return;
+        petXp(25);
+        s.gift = 0;
+        newQuest();
+    }
+    function feedPet() {
+        if (!s.pet || s.scales < 10) return;
+        s.scales -= 10;
+        petXp(10);
+    }
+    const biteTime = () => (4 + Math.random() * 6) * (sk('o5') ? 0.6 : 1);
+    function cast() { if (s.warden >= 2 && !s.fishing) s.fishing = { state: 'wait', t: biteTime() }; }
+    function reel() {
+        const f = s.fishing;
+        if (!f || f.state !== 'bite') return;
+        let roll = Math.random() / (1 + 0.1 * s.rod), pick = FISH[0];
+        for (let i = FISH.length - 1; i >= 0; i--) { if (roll < FISH[i][1]) { pick = FISH[i]; break; } roll -= FISH[i][1]; }
+        const n = Math.ceil(pick[2] * (1 + 0.2 * s.rod) * (1 + 0.15 * art('fossil')));
+        s.scales += n; s.fishCaught++;
+        quest('fish', 1);
+        if (pick === FISH[3]) dropCard(s.depth, true);
+        if (s.fishCaught === PETS.worm.unlock[1]) givePet('worm');
+        s.fishing = { state: 'caught', t: 2, text: `${pick[0]}: +${n} scales${pick === FISH[3] ? ' and a card' : ''}` };
+    }
+    const rodDef = { base: 10, g: 1.6, max: 30 };
+    function buyRod() {
+        const c = Math.ceil(costOf(rodDef, s.rod, 1));
+        if (s.rod < rodDef.max && s.scales >= c) { s.scales -= c; s.rod++; }
     }
 
     // ---------- Offline and long frames: no animation, expected values ----------
@@ -211,27 +469,29 @@
         const dps = avgDps() * eff;
         const start = s.depth, grit0 = s.grit;
         let left = seconds, rows = 0;
-        // Finish the current row first.
         while (left > 0 && rows < 20000) {
-            const need = s.row.hp.reduce((a, h) => a + h, 0);
+            const r = s.row, gm = r.gate ? gateMult() : 1;
+            const need = r.hp.reduce((a, h) => a + h, 0) / gm;
             const t = need / dps;
             if (t > left) {
-                let dmg = left * dps;
-                for (let i = 0; i < s.row.hp.length && dmg > 0; i++) {
-                    const take = Math.min(dmg, s.row.hp[i]);
-                    s.row.hp[i] -= take; dmg -= take;
-                    if (s.row.hp[i] <= 0 && take > 0) { s.grit += gritFor(s.row.d) * (s.row.gate ? 10 : 1); s.stats.blocks++; }
+                let dmg = left * dps * gm;
+                for (let i = 0; i < r.hp.length && dmg > 0; i++) {
+                    const take = Math.min(dmg, r.hp[i]);
+                    r.hp[i] -= take; dmg -= take;
+                    if (r.hp[i] <= 0 && take > 0) { s.grit += gritFor(r.d) * (r.gate ? 10 : 1); s.stats.blocks++; }
                 }
                 break;
             }
             left -= t;
-            const r = s.row, alive = r.hp.filter(h => h > 0).length;
+            const alive = r.hp.filter(h => h > 0).length;
             s.grit += gritFor(r.d) * (r.gate ? 10 : alive);
             s.stats.blocks += alive;
-            const ore = r.gate ? 15 : alive * up('luck');
-            const i = oreIdx(r.d), n = ore * perk('oresense');
+            quest('blocks', alive);
+            const n = (r.gate ? 15 : alive * up('luck')) * (perk('oresense') + (sk('o3') ? 1 : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
+            const i = oreIdx(r.d);
             s.ores[i] += n;
             if (i > 0) s.ores[Math.floor(Math.random() * i)] += n;
+            if (Math.random() < (sk('o2') ? 0.012 : 0.006) * (r.gate ? 10 : alive)) dropCard(r.d, true);
             nextRow();
             rows++;
         }
@@ -240,7 +500,7 @@
         return { rows: s.depth - start, grit: s.grit - grit0 };
     }
 
-    // ---------- Buying ----------
+    // ---------- Buying and resets ----------
     function bulkCount(def, L, budget) {
         const can = affordable(def, L, budget);
         if (s.bulk === 'max') return Math.max(1, can);
@@ -259,6 +519,12 @@
         if (c > s.ores[i]) return;
         s.ores[i] -= c; s.drones[i] += n;
     }
+    const chargeDef = { base: 10, g: 1.5, max: 20 };
+    function buyCharge(k) {
+        const i = CHARGES[k].ore, c = Math.ceil(costOf(chargeDef, s.charges[k], 1));
+        if (s.charges[k] >= chargeDef.max || c > s.ores[i]) return;
+        s.ores[i] -= c; s.charges[k]++;
+    }
     function buyPerk(k) {
         const def = PERKS[k], L = s.perk[k];
         if (L >= def.max) return;
@@ -266,18 +532,69 @@
         if (c > s.echoes) return;
         s.echoes -= c; s.perk[k] += n;
     }
-    function resurface() {
-        const gain = echoGain();
-        if (!gain) return;
-        s.echoes += gain; s.echoTotal += gain; s.resurfaced++;
+    const artCost = () => Math.ceil(3 * Math.pow(1.35, s.artRolls));
+    function unearth() {
+        const c = artCost();
+        if (s.echoes < c) return;
+        s.echoes -= c; s.artRolls++;
+        const ids = Object.keys(ARTS), id = ids[Math.floor(Math.random() * ids.length)];
+        s.arts[id] = art(id) + 1;
+        modal(`<h2>${ARTS[id].n}</h2><p>${art(id) > 1 ? 'Another one. It grows to level ' + art(id) + '.' : 'Something old comes loose from the rock.'}</p><p><b>${ARTS[id].d(art(id))}</b></p>`);
+    }
+    function buySkill(id) {
+        const n = SKILL_LIST.find(x => x.id === id);
+        if (sk(id) || (n.prev && !sk(n.prev)) || !met(n.lock) || skillPoints() - skillSpent() < n.cost) return;
+        s.skills[id] = 1;
+    }
+    // What both resets clear: this descent's grit, ores, drones, rig upgrades and charges.
+    function clearRun(depth) {
         s.grit = 0;
         s.ores = STRATA.map(() => 0); s.drones = STRATA.map(() => 0);
         for (const k in s.up) s.up[k] = 0;
-        s.depth = Math.min(perk('headstart'), Math.floor(s.bestEver / 2));
-        s.best = s.depth; s.stats.runTime = 0;
-        s.row = makeRow(s.depth); s.target = 0; resonant = null; fx = [];
+        for (const k in s.charges) { s.charges[k] = 0; s.cd[k] = 0; }
+        for (const k in s.buff) s.buff[k] = 0;
+        s.depth = depth; s.best = depth; s.stats.runTime = 0; s.lastDeeper = 0;
+        s.row = makeRow(depth); s.target = 0; resonant = null; fx = []; fight = null;
+    }
+    function resurface(quiet) {
+        const gain = echoGain();
+        if (!gain) return;
+        s.echoes += gain; s.echoTotal += gain; s.resurfaced++;
+        clearRun(Math.min(perk('headstart'), Math.floor(s.bestEver / 2)));
         save(); buildPanel();
-        modal(`<h2>Back in the light</h2><p>The shaft collapses behind you. You carry <b>${fmt(gain)} echoes</b> to the surface.</p><p>Spend them on perks in the Echoes tab. They last through every descent.</p>`);
+        if (quiet) note(`Resurfaced: +${fmt(gain)} echoes`, '#6fe3d1');
+        else modal(`<h2>Back in the light</h2><p>The shaft collapses behind you. You carry <b>${fmt(gain)} echoes</b> to the surface.</p><p>Spend them on perks and artifacts in the Echoes tab. They last through every descent.</p>`);
+    }
+    const realmReady = () => s.warden >= 10 * s.realm && s.bestEver >= 300;
+    function nextRealm() {
+        if (!realmReady()) return;
+        s.realm++;
+        s.bestEver = 0;
+        clearRun(0);
+        applyRealm();
+        save(); buildPanel();
+        modal(`<h2>Realm ${s.realm}</h2><p>Below the Abyss there is another sky. The rock here is far harder and far richer, and echoes are worth <b>${Math.pow(4, s.realm - 1)}×</b>.</p><p>Echoes, perks, artifacts, skills, cards and pets came with you. You also gain 10 skill points.</p>`);
+    }
+    function redeem(code) {
+        code = code.trim().toUpperCase();
+        if (!CODES[code]) return 'That code is not known.';
+        if (s.codes.includes(code)) return 'That code is already used.';
+        s.codes.push(code);
+        if (CODES[code] === 'echoes') { s.echoes += 5; s.echoTotal += 5; return 'You receive 5 echoes.'; }
+        if (CODES[code] === 'scales') { s.scales += 50; return 'You receive 50 fish scales.'; }
+        addOre(s.depth, 50); return `You receive 50 ${stratumOf(s.depth).ore}.`;
+    }
+    function completion() {
+        const parts = [
+            [Math.min(s.bestEver, 300), 300], [s.drones.filter(n => n > 0).length, 12],
+            [s.cards.reduce((a, _, i) => a + cardTier(i), 0), s.cards.length * 4],
+            [Object.keys(s.pets).length, 5], [Object.keys(s.arts).length, 10],
+            [SKILL_LIST.filter(n => sk(n.id)).length, SKILL_LIST.length],
+            [Object.values(s.charges).filter(Boolean).length, 4],
+            [Object.keys(SPELLS).filter(k => s.warden >= SPELLS[k].warden).length, 3],
+            [Math.min(s.warden, 20), 20], [Math.min(s.realm - 1, 2), 2],
+        ];
+        return parts.reduce((a, [h, t]) => a + h / t, 0) / parts.length;
     }
 
     // ---------- Canvas ----------
@@ -293,6 +610,7 @@
         left = (W - cell * COLS) / 2;
         rowY = H * 0.44;
     }
+    function applyRealm() { cv.style.filter = s.realm > 1 ? `hue-rotate(${(s.realm - 1) * 70}deg)` : ''; }
     function hash(a, b) {
         let h = (a * 374761393 + b * 668265263) | 0;
         h = (h ^ (h >>> 13)) * 1274126177 | 0;
@@ -309,7 +627,6 @@
         cx.beginPath(); cx.roundRect(x + pad, y + pad, w - pad * 2, h - pad * 2, 5); cx.fill();
         cx.fillStyle = 'rgba(255,255,255,.07)';
         cx.fillRect(x + pad + 3, y + pad + 3, w - pad * 2 - 6, 3);
-        // Ore specks.
         cx.fillStyle = st.o;
         for (let i = 0; i < (gate ? 9 : 3); i++) {
             const px = x + 8 + hash(d * 7 + i, col + 3) * (w - 16), py = y + 10 + hash(d * 13 + i, col + 5) * (h - 20);
@@ -345,11 +662,25 @@
             cx.lineWidth = 3; cx.beginPath(); cx.roundRect(x + 3, y + 3, w - 6, h - 6, 5); cx.stroke();
         }
     }
-    function colX(col, row) { return row.gate ? left + cell * COLS / 2 : left + cell * (col + .5); }
+    const colX = (col, row) => fight || row.gate ? left + cell * COLS / 2 : left + cell * (col + .5);
+    function drawWarden() {
+        // A great eye in the rock, closing as it weakens.
+        const x = W / 2, y = rowY + cell * 0.9, r = Math.min(cell * 1.5, H * 0.3), ratio = Math.max(0, fight.hp / fight.max);
+        cx.fillStyle = 'rgba(8,9,13,.82)'; cx.fillRect(0, 0, W, H);
+        const pulse = 1 + Math.sin(performance.now() / 300) * 0.03;
+        cx.fillStyle = '#1b1524'; cx.beginPath(); cx.arc(x, y, r * pulse, 0, 7); cx.fill();
+        cx.strokeStyle = '#6fe3d1'; cx.lineWidth = 3; cx.beginPath(); cx.arc(x, y, r * pulse, 0, 7); cx.stroke();
+        cx.fillStyle = '#e8e6df'; cx.beginPath(); cx.ellipse(x, y, r * 0.72, r * (0.12 + 0.36 * ratio), 0, 0, 7); cx.fill();
+        cx.fillStyle = '#b3402e'; cx.beginPath(); cx.arc(x, y, r * 0.2, 0, 7); cx.fill();
+        cx.fillStyle = '#0b0d12'; cx.beginPath(); cx.arc(x, y, r * 0.09, 0, 7); cx.fill();
+        cx.fillStyle = 'rgba(0,0,0,.6)'; cx.fillRect(left, 14, cell * COLS, 10);
+        cx.fillStyle = '#b3402e'; cx.fillRect(left, 14, cell * COLS * ratio, 10);
+        cx.fillStyle = '#e8e6df'; cx.font = '600 12px system-ui'; cx.textAlign = 'center';
+        cx.fillText(`Warden level ${s.warden + 1} · ${fmt(Math.max(0, fight.hp))} · ${fight.t.toFixed(1)}s`, W / 2, 40);
+    }
     function draw(dt) {
         cx.clearRect(0, 0, W, H);
         const off = scroll * cell;
-        // Shaft walls, tinted by the stratum at each depth.
         for (let i = -4; i <= 5; i++) {
             const d = s.depth + i, y = rowY + i * cell + off;
             if (d < 0) { cx.fillStyle = '#1d2a3a'; cx.fillRect(0, y, W, cell + 1); continue; }
@@ -361,7 +692,6 @@
                 cx.fillText(d + ' m', 4, y + 12);
             }
         }
-        // Rows: the current one and what waits below.
         for (let i = 0; i <= 5; i++) {
             const d = s.depth + i, y = rowY + i * cell + off;
             const r = i === 0 ? s.row : null, gate = isGate(d);
@@ -372,22 +702,24 @@
                 drawBlock(left + c * cell, y, cell, cell, d, c, r ? r.hp[c] / r.max : 1, false, !!(r && resonant && resonant.col === c));
             }
         }
+        if (fight) drawWarden();
         // The rig: a cable, a body with a lamp, and the bit.
         const tx = colX(Math.max(0, s.target), s.row);
         rigX = rigX === null ? tx : rigX + (tx - rigX) * Math.min(1, dt * 14);
         const poke = strikeAnim * 7, ry = rowY - 30 + poke + off * 0.2;
-        cx.strokeStyle = '#59617a'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(rigX, 0); cx.lineTo(rigX, ry - 12); cx.stroke();
+        cx.strokeStyle = '#59617a'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(rigX, fight ? 46 : 0); cx.lineTo(rigX, ry - 12); cx.stroke();
         cx.fillStyle = '#c9ced9'; cx.beginPath(); cx.roundRect(rigX - 13, ry - 14, 26, 20, 4); cx.fill();
-        cx.fillStyle = '#f2b84b'; cx.beginPath(); cx.arc(rigX, ry - 4, 4, 0, 7); cx.fill();
+        cx.fillStyle = s.buff.quake > 0 ? '#b98cf2' : '#f2b84b'; cx.beginPath(); cx.arc(rigX, ry - 4, 4, 0, 7); cx.fill();
         cx.fillStyle = '#8d94a6'; cx.beginPath(); cx.moveTo(rigX - 9, ry + 6); cx.lineTo(rigX + 9, ry + 6); cx.lineTo(rigX, ry + 26); cx.fill();
-        // Lamp light, and the dark below.
-        const lamp = cx.createRadialGradient(rigX, ry, 10, rigX, ry, cell * 2.6);
-        lamp.addColorStop(0, 'rgba(242,184,75,.20)'); lamp.addColorStop(1, 'rgba(242,184,75,0)');
-        cx.fillStyle = lamp; cx.fillRect(0, 0, W, H);
-        const dark = cx.createLinearGradient(0, rowY + cell, 0, H);
-        dark.addColorStop(0, 'rgba(11,13,18,0)'); dark.addColorStop(1, 'rgba(11,13,18,.92)');
-        cx.fillStyle = dark; cx.fillRect(0, rowY + cell, W, H);
-        // Drones hover beside the rig.
+        if (!fight) {
+            const lamp = cx.createRadialGradient(rigX, ry, 10, rigX, ry, cell * 2.6);
+            lamp.addColorStop(0, 'rgba(242,184,75,.20)'); lamp.addColorStop(1, 'rgba(242,184,75,0)');
+            cx.fillStyle = lamp; cx.fillRect(0, 0, W, H);
+            const dark = cx.createLinearGradient(0, rowY + cell, 0, H);
+            dark.addColorStop(0, 'rgba(11,13,18,0)'); dark.addColorStop(1, 'rgba(11,13,18,.92)');
+            cx.fillStyle = dark; cx.fillRect(0, rowY + cell, W, H);
+        }
+        // Drones and the pet hover beside the rig.
         const owned = s.drones.reduce((a, n) => a + (n > 0 ? 1 : 0), 0);
         for (let i = 0, k = 0; i < s.drones.length; i++) {
             if (!s.drones[i]) continue;
@@ -397,7 +729,13 @@
             k++;
         }
         cx.globalAlpha = 1;
-        // Floating numbers and sparks.
+        if (s.pet) {
+            const bob = Math.sin(performance.now() / 400) * 3, px = Math.min(W - 16, rigX + 44), py = ry - 20 + bob;
+            cx.fillStyle = { mole: '#8a6b52', bat: '#6d6a8c', worm: '#b6f27a', crab: '#e0705f', wyrm: '#ff8a4a' }[s.pet];
+            cx.beginPath(); cx.ellipse(px, py, 8, 6, 0, 0, 7); cx.fill();
+            cx.fillStyle = '#0b0d12'; cx.fillRect(px - 4, py - 2, 2, 2); cx.fillRect(px + 2, py - 2, 2, 2);
+        }
+        // Floating numbers, labels and sparks.
         cx.textAlign = 'center';
         fx = fx.filter(f => (f.t += dt) < (f.big ? 1.4 : 0.8));
         for (const f of fx) {
@@ -408,8 +746,9 @@
                 for (const p of f.parts) cx.fillRect(f.x + p.vx * f.t, rowY + cell / 2 + p.vy * f.t + 220 * f.t * f.t, 3, 3);
             } else {
                 cx.fillStyle = f.color || (f.crit ? '#f2b84b' : '#e8e6df');
-                cx.font = `${f.big ? 700 : f.crit ? 700 : 500} ${f.big ? 15 : f.crit ? 15 : 12}px system-ui`;
-                cx.fillText(f.text, Math.max(60, Math.min(W - 60, f.x !== undefined ? f.x : colX(f.col, s.row))), rowY - 62 - life * 34 - (f.big ? 16 : 0));
+                cx.font = `${f.big || f.crit ? 700 : 500} ${f.big || f.crit ? 15 : 12}px system-ui`;
+                const x = f.x !== undefined ? f.x : colX(f.col, s.row);
+                cx.fillText(f.text, Math.max(70, Math.min(W - 70, x)), rowY - 62 - life * 34 - (f.big ? 16 : 0));
             }
         }
         cx.globalAlpha = 1;
@@ -419,16 +758,21 @@
         const parts = Array.from({ length: 7 }, () => ({ vx: (Math.random() - .5) * 160, vy: -Math.random() * 120 }));
         fx.push({ t: 0, parts, color: shade(color, 1.5), x: colX(col, s.row) });
     }
+    // One label at a time, so fast digging does not pile them on top of each other.
     function spark(col, color, text) {
-        // One label at a time, so fast digging does not pile them on top of each other.
         if (fx.some(f => f.big && f.t < 0.5)) return;
         fx.push({ t: 0, x: colX(col, s.row), text, color, big: true });
+    }
+    // An important label: replaces whatever label is showing.
+    function note(text, color) {
+        fx = fx.filter(f => !f.big);
+        fx.push({ t: 0, x: W / 2, text, color, big: true });
     }
 
     cv.addEventListener('pointerdown', e => {
         const b = cv.getBoundingClientRect(), x = e.clientX - b.left;
         const r = s.row;
-        if (!r.gate) {
+        if (!fight && !r.gate) {
             const col = Math.floor((x - left) / cell);
             if (col >= 0 && col < COLS && r.hp[col] > 0) {
                 s.target = col;
@@ -442,113 +786,337 @@
     const $ = id => document.getElementById(id);
     const panel = $('panel');
     let tab = 'rig';
-    let refs = [];   // { el, update } for the rows on screen
+    let refs = [];      // functions that refresh what is on screen
+    let selSkill = 'f1';
 
-    function row(name, desc, btnClass) {
-        const el = document.createElement('div');
-        el.className = 'row';
-        el.innerHTML = `<div class="info"><div class="name"></div><div class="desc"></div></div><button class="buy ${btnClass || ''}"></button>`;
-        panel.appendChild(el);
-        return { el, name: el.querySelector('.name'), desc: el.querySelector('.desc'), btn: el.querySelector('.buy') };
+    function el(tag, cls, html) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (html !== undefined) e.innerHTML = html;
+        panel.appendChild(e);
+        return e;
+    }
+    const h3 = text => el('h3', '', text);
+    const para = text => el('p', 'note', text);
+    // A row with a name, a description and one button. fn() returns { name, desc, btn, off, cls } each refresh.
+    function row(fn, onClick, btnClass) {
+        const e = el('div', 'row', `<div class="info"><div class="name"></div><div class="desc"></div></div><button class="buy ${btnClass || ''}"></button>`);
+        const name = e.querySelector('.name'), desc = e.querySelector('.desc'), btn = e.querySelector('.buy');
+        btn.addEventListener('click', () => { onClick(); update(); });
+        refs.push(() => {
+            const v = fn();
+            name.innerHTML = v.name; desc.innerHTML = v.desc; btn.innerHTML = v.btn; btn.disabled = !!v.off;
+            btn.hidden = v.btn === null;
+            e.className = 'row ' + (v.cls || '');
+        });
+        return e;
     }
     function levelRow(def, getL, budget, unit, buy, cls) {
-        const r = row('', '', cls);
-        r.btn.addEventListener('click', () => { buy(); update(); });
-        refs.push(() => {
+        row(() => {
             const L = getL(), maxed = L >= def.max;
             const n = maxed ? 0 : bulkCount(def, L, budget());
             const c = maxed ? 0 : Math.ceil(costOf(def, L, n) - 1e-9);
-            r.name.innerHTML = `${def.n}<small>Lv ${L}${def.max !== Infinity ? ' / ' + def.max : ''}</small>`;
-            r.desc.innerHTML = maxed ? `<b>${def.f(def.eff(L))}</b> ${def.d}` : `<b>${def.f(def.eff(L))}</b> → <b>${def.f(def.eff(L + n))}</b> ${def.d}`;
-            r.btn.innerHTML = maxed ? 'Maxed' : `${fmt(c)} ${unit}<small>+${n} level${n > 1 ? 's' : ''}</small>`;
-            r.btn.disabled = maxed || c > budget();
-        });
+            return {
+                name: `${def.n}<small>Lv ${L}${def.max !== Infinity ? ' / ' + def.max : ''}</small>`,
+                desc: maxed ? `<b>${def.f(def.eff(L))}</b> ${def.d}` : `<b>${def.f(def.eff(L))}</b> → <b>${def.f(def.eff(L + n))}</b> ${def.d}`,
+                btn: maxed ? 'Maxed' : `${fmt(c)} ${unit}<small>+${n} level${n > 1 ? 's' : ''}</small>`,
+                off: maxed || c > budget(),
+            };
+        }, buy, cls);
     }
-    function buildPanel() {
-        panel.innerHTML = ''; refs = [];
-        $('bulk').hidden = tab === 'more';
-        if (tab === 'rig') {
+    // A wide button that must be tapped twice.
+    function armed(label, ready, action, cls) {
+        const b = el('button', 'big ' + (cls || ''));
+        b.addEventListener('click', () => {
+            if (b.dataset.arm) { delete b.dataset.arm; action(); }
+            else { b.dataset.arm = '1'; update(); setTimeout(() => { delete b.dataset.arm; update(); }, 3000); }
+        });
+        refs.push(() => { b.disabled = !ready(); b.textContent = (b.dataset.arm ? 'Tap again: ' : '') + label(); });
+        return b;
+    }
+
+    const TABS = {
+        rig() {
             for (const k in UPS) levelRow(UPS[k], () => s.up[k], () => s.grit, 'grit', () => buyUp(k));
-        } else if (tab === 'drones') {
-            const note = document.createElement('p'); note.className = 'note';
-            note.textContent = 'Drones chew at the block you are drilling. Each kind is paid for with the ore of its own stratum, so deeper ores buy stronger drones.';
-            panel.appendChild(note);
-            STRATA.forEach((st, i) => {
-                const r = row();
-                r.btn.addEventListener('click', () => { buyDrone(i); update(); });
-                refs.push(() => {
-                    const seen = s.bestEver >= i * GATE_EVERY || s.ores[i] > 0 || s.drones[i] > 0;
-                    r.el.classList.toggle('locked', !seen);
-                    const n = bulkCount(droneDef, s.drones[i], s.ores[i]), c = Math.ceil(costOf(droneDef, s.drones[i], n));
-                    r.name.innerHTML = seen ? `${DRONES[i]}<small>${s.drones[i]} owned</small>` : `Unknown drone<small>found at ${i * GATE_EVERY} m</small>`;
-                    r.desc.innerHTML = seen ? `each deals <b>${fmt(droneMult(i) * strikeDmg() * perk('swarm'))}</b> damage per second` : `needs ${st.ore}`;
-                    r.btn.innerHTML = `${fmt(c)} ${st.ore}<small>+${n}</small>`;
-                    r.btn.disabled = !seen || c > s.ores[i];
-                });
-            });
-        } else if (tab === 'echoes') {
-            const b = document.createElement('button'); b.className = 'big';
-            b.addEventListener('click', () => {
-                if (b.dataset.arm) { delete b.dataset.arm; resurface(); }
-                else { b.dataset.arm = '1'; update(); setTimeout(() => { delete b.dataset.arm; update(); }, 3000); }
-            });
-            panel.appendChild(b);
-            const note = document.createElement('p'); note.className = 'note'; panel.appendChild(note);
+        },
+        workshop() {
+            h3('Charges');
+            para('Charges are thrown from the buttons under the shaft. Each is built and improved with one kind of ore, and is lost when you resurface.');
+            for (const k in CHARGES) {
+                const c = CHARGES[k], st = STRATA[c.ore];
+                row(() => {
+                    const L = s.charges[k], cost = Math.ceil(costOf(chargeDef, L, 1)), maxed = L >= chargeDef.max;
+                    return {
+                        name: `${c.n}<small>${L ? 'Lv ' + L : 'not built'} · ${Math.round(chargeCd(k))}s</small>`,
+                        desc: c.d(Math.max(1, L)),
+                        btn: maxed ? 'Maxed' : `${fmt(cost)} ${st.ore}<small>${L ? '+1 level' : 'build'}</small>`,
+                        off: maxed || cost > s.ores[c.ore],
+                    };
+                }, () => buyCharge(k));
+            }
+            h3('Drones');
+            para('Drones chew at the block you are drilling. Each kind is paid for with the ore of its own stratum, so deeper ores buy stronger drones.');
+            STRATA.forEach((st, i) => row(() => {
+                const seen = s.bestEver >= i * GATE_EVERY || s.ores[i] > 0 || s.drones[i] > 0;
+                const n = bulkCount(droneDef, s.drones[i], s.ores[i]), c = Math.ceil(costOf(droneDef, s.drones[i], n));
+                return {
+                    name: seen ? `${DRONES[i]}<small>${s.drones[i]} owned</small>` : `Unknown drone<small>found at ${i * GATE_EVERY} m</small>`,
+                    desc: seen ? `each deals <b>${fmt(droneDps() && s.drones[i] ? droneDps() * droneMult(i) / s.drones.reduce((a, n2, j) => a + n2 * droneMult(j), 0) : droneMult(i) * strikeDmg() * perk('swarm'))}</b> damage per second` : `needs ${st.ore}`,
+                    btn: `${fmt(c)} ${st.ore}<small>+${n}</small>`,
+                    off: !seen || c > s.ores[i], cls: seen ? '' : 'locked',
+                };
+            }, () => buyDrone(i)));
+        },
+        warden() {
+            para('The Warden sleeps in the rock beside the shaft. Wake it and you have 30 seconds to break it; digging stops while you fight. Every level beaten gives echoes, 2 skill points and +10% damage for good, and some levels open something new.');
+            const b = el('button', 'big');
+            b.addEventListener('click', () => { challenge(); update(); });
+            const info = el('div', 'stats');
             refs.push(() => {
-                const g = echoGain();
-                b.disabled = !g;
-                b.textContent = b.dataset.arm ? `Tap again to resurface for ${fmt(g)} echoes` : g ? `Resurface for ${fmt(g)} echoes` : 'Resurface (reach 50 m)';
-                note.textContent = 'Resurfacing ends this descent: grit, ores, drones and rig upgrades are lost. Echoes and perks stay. The deeper you are, the more echoes you carry up.';
+                b.disabled = !!fight;
+                b.textContent = fight ? 'The fight is on: tap the shaft!' : `Wake the Warden (level ${s.warden + 1})`;
+                const need = wardenHp(s.warden) / gateMult() / 30;
+                info.innerHTML = [
+                    ['Levels beaten', s.warden], ['Its strength', fmt(wardenHp(s.warden))],
+                    ['Damage per second needed', fmt(need)], ['Your damage per second', fmt(avgDps())],
+                    ['Outlook', avgDps() >= need ? 'you can win' : avgDps() * 3 >= need ? 'close, with charges and taps' : 'not yet'],
+                ].map(([a, c]) => `<span>${a}</span><span>${c}</span>`).join('');
             });
-            const h = document.createElement('h3'); h.textContent = 'Perks'; panel.appendChild(h);
+            h3('What the levels open');
+            const list = el('div', 'stats');
+            refs.push(() => {
+                const rowsOpen = [[1, 'the pet Burrow, gifts every 5 min (skill), Autoloader (skill)'], [2, 'fishing and the pet Echo'], [3, 'the spell Quake'],
+                    [5, 'the spell Gilding and the pet Pinch'], [7, 'the spell Time Slip'], [8, 'the pet Cinder'], [10 * s.realm, `the way down to realm ${s.realm + 1}`]];
+                list.innerHTML = rowsOpen.map(([l, t]) => `<span>${s.warden >= l ? '✓' : 'Level ' + l}</span><span style="text-align:left">${t}</span>`).join('');
+                list.style.gridTemplateColumns = 'auto 1fr';
+            });
+        },
+        skills() {
+            const head = el('p', 'note');
+            const tree = el('div', 'tree');
+            const buttons = {};
+            for (const [branch, nodes] of SKILLS) {
+                const col = document.createElement('div');
+                col.innerHTML = `<h4>${branch}</h4>`;
+                for (const n of nodes) {
+                    const b = document.createElement('button');
+                    b.textContent = n[1];
+                    b.addEventListener('click', () => { selSkill = n[0]; update(); });
+                    col.appendChild(b); buttons[n[0]] = b;
+                }
+                tree.appendChild(col);
+            }
+            row(() => {
+                const n = SKILL_LIST.find(x => x.id === selSkill), free = skillPoints() - skillSpent();
+                const why = sk(n.id) ? null : n.prev && !sk(n.prev) ? 'learn ' + SKILL_LIST.find(x => x.id === n.prev).n + ' first' : !met(n.lock) ? lockText(n.lock) : null;
+                return {
+                    name: `${n.n}<small>${n.cost} point${n.cost > 1 ? 's' : ''}</small>`,
+                    desc: n.d + (why ? ` <b>· ${why}</b>` : ''),
+                    btn: sk(n.id) ? 'Learned' : 'Learn', off: sk(n.id) || !!why || free < n.cost,
+                };
+            }, () => buySkill(selSkill));
+            refs.push(() => {
+                head.innerHTML = `<b style="color:var(--text)">${skillPoints() - skillSpent()}</b> skill points to spend. You earn 1 for every 10 m of your deepest descent, 2 for each Warden level and 10 for each new realm. Skills are never lost.`;
+                for (const n of SKILL_LIST) {
+                    const open = !sk(n.id) && (!n.prev || sk(n.prev)) && met(n.lock);
+                    buttons[n.id].className = 'node' + (sk(n.id) ? ' own' : open ? ' open' : '') + (selSkill === n.id ? ' sel' : '');
+                }
+            });
+        },
+        echoes() {
+            armed(() => { const g = echoGain(); return g ? `Resurface for ${fmt(g)} echoes` : 'Resurface (reach 50 m)'; }, () => echoGain() > 0, () => resurface(false));
+            para('Resurfacing ends this descent: grit, ores, drones, charges and rig upgrades are lost. Everything else stays. The deeper you are, the more echoes you carry up.');
+            if (sk('a6')) {
+                const t = el('button', 'big plain');
+                t.addEventListener('click', () => { s.autoAscent = !s.autoAscent; update(); });
+                refs.push(() => { t.textContent = 'Auto-ascent: ' + (s.autoAscent ? 'on' : 'off'); });
+            }
+            h3('Perks');
             for (const k in PERKS) levelRow(PERKS[k], () => s.perk[k], () => s.echoes, 'echoes', () => buyPerk(k), 'echo');
-        } else {
-            panel.insertAdjacentHTML('beforeend', `<h3>This descent</h3><div class="stats" id="stats"></div>
-                <h3>Save</h3>
-                <textarea id="saveBox" placeholder="Export puts your save here. To import, paste a save and press Import."></textarea>
-                <button class="big plain" id="exp">Export save</button>
-                <button class="big plain" id="imp">Import save</button>
-                <button class="big danger" id="wipe">Erase everything</button>
-                <p class="note">The game saves by itself in this browser. Tap a block to strike it yourself; a glowing block pays a bonus when you tap it.</p>
-                <p class="note">Looking for the previous game? <a href="evolve-classic/">Evolve is still here</a>, with your save.</p>`);
-            $('exp').onclick = () => { save(); $('saveBox').value = btoa(unescape(encodeURIComponent(JSON.stringify(s)))); $('saveBox').select(); };
-            $('imp').onclick = () => {
+            h3('Artifacts');
+            row(() => ({
+                name: `Unearth an artifact<small>${Object.keys(s.arts).length} / ${Object.keys(ARTS).length} found</small>`,
+                desc: 'one of ten, at random; finding one again raises its level',
+                btn: `${fmt(artCost())} echoes`, off: s.echoes < artCost(),
+            }), unearth, 'echo');
+            const list = el('div', 'stats');
+            refs.push(() => {
+                list.innerHTML = Object.keys(ARTS).filter(id => art(id)).map(id => `<span>${ARTS[id].n} · Lv ${art(id)}</span><span>${ARTS[id].d(art(id))}</span>`).join('') || '<span>No artifacts yet.</span><span></span>';
+            });
+            h3('Realms');
+            armed(() => realmReady() ? `Descend to realm ${s.realm + 1}` : `Realm ${s.realm + 1}: beat Warden level ${10 * s.realm} and reach 300 m`, realmReady, nextRealm);
+            para('A new realm starts the descent over like resurfacing does, and also resets your deepest depth. Its rock is far harder and richer, and echoes there are worth 4 times as much.');
+        },
+        camp() {
+            h3('Gift');
+            row(() => ({
+                name: 'A gift from above', desc: s.gift > 0 ? `the next basket is lowered in <b>${fmtTime(s.gift)}</b>` : 'a basket is waiting',
+                btn: 'Open', off: s.gift > 0,
+            }), openGift, 'echo');
+            h3('Pets');
+            if (!Object.keys(s.pets).length) para('No pet has found you yet. The first one comes when you beat the Warden.');
+            for (const id in PETS) {
+                const p = PETS[id];
+                const r = row(() => {
+                    const have = s.pets[id], L = petLevel(id);
+                    const power = Math.round((id === 'wyrm' ? 15 : id === 'crab' ? 25 : 20) * (1 + 0.1 * L));
+                    return {
+                        name: have ? `${have.name}<small>${p.kind} · Lv ${L}</small>` : `A ${p.kind}<small>${lockText(p.unlock)}</small>`,
+                        desc: `+${power}% ${p.d}` + (have ? ` · ${Math.floor(have.xp)} xp` : ''),
+                        btn: !have ? 'Locked' : s.pet === id ? 'With you' : 'Take along', off: !have || s.pet === id,
+                        cls: !have ? 'locked' : s.pet === id ? 'active' : '',
+                    };
+                }, () => { s.pet = id; });
+                r.querySelector('.name').addEventListener('click', () => {
+                    if (!s.pets[id]) return;
+                    const name = window.prompt('Name your pet', s.pets[id].name);
+                    if (name && name.trim()) { s.pets[id].name = name.trim().slice(0, 16).replace(/[<>&]/g, ''); update(); }
+                });
+            }
+            row(() => ({
+                name: 'Pet your pet', desc: s.petCd > 0 ? `it wants another in <b>${fmtTime(s.petCd)}</b>` : '+5 xp. Tap a pet\'s name to rename it.',
+                btn: 'Pet', off: !s.pet || s.petCd > 0,
+            }), petThePet);
+            row(() => ({ name: 'Feed it fish', desc: `+10 xp · you have <b>${fmt(s.scales)}</b> scales`, btn: '10 scales', off: !s.pet || s.scales < 10 }), feedPet);
+            row(() => {
+                const q = s.quest;
+                return q ? {
+                    name: `Errand: ${q.n}`, desc: `<b>${fmt(q.prog)}</b> / ${q.goal} · pays 25 pet xp and a gift`,
+                    btn: 'Claim', off: q.prog < q.goal,
+                } : { name: 'Errands', desc: 'a pet brings errands with it', btn: 'Claim', off: true, cls: 'locked' };
+            }, claimQuest, 'echo');
+            h3('The underground lake');
+            if (s.warden < 2) para('There is water somewhere below. Beat Warden level 2 to find the way to it.');
+            else {
+                row(() => {
+                    const f = s.fishing;
+                    return {
+                        name: 'Fishing line<small>' + s.fishCaught + ' caught</small>',
+                        desc: !f ? 'cast and wait for a bite' : f.state === 'wait' ? 'the float is still…' : f.state === 'bite' ? '<b>A bite! Reel it in!</b>' : f.text,
+                        btn: !f ? 'Cast' : f.state === 'bite' ? 'Reel!' : '…', off: !!f && f.state !== 'bite',
+                        cls: f && f.state === 'bite' ? 'active' : '',
+                    };
+                }, () => { s.fishing ? reel() : cast(); });
+                row(() => {
+                    const c = Math.ceil(costOf(rodDef, s.rod, 1)), maxed = s.rod >= rodDef.max;
+                    return {
+                        name: `Rod<small>Lv ${s.rod} / ${rodDef.max}</small>`, desc: `+${20 * s.rod}% scales, better fish`,
+                        btn: maxed ? 'Maxed' : `${fmt(c)} scales`, off: maxed || s.scales < c,
+                    };
+                }, buyRod);
+                para('Fish give scales, for the rod and for feeding pets. The rarest fish also carries a card.');
+            }
+            h3('Cards');
+            para('Blocks sometimes hide a card of their stratum. More copies raise its tier: 1, 5, 20 and 60. Every tier of a card gives +10% damage or +10% grit; the Wanderer gives +5% of both.');
+            const grid = el('div', 'cards');
+            refs.push(() => {
+                grid.innerHTML = s.cards.map((n, i) => {
+                    const t = cardTier(i), next = CARD_TIERS[t];
+                    const color = i === STRATA.length ? '#6fe3d1' : STRATA[i].o;
+                    return `<div class="card t${t}"><i style="background:${n ? color : '#2a3142'}"></i>${n ? cardName(i) : '???'}<br>${n ? `T${t} · ${n}${next ? '/' + next : ''}` : (i === STRATA.length ? 'anywhere' : i * GATE_EVERY + ' m')}</div>`;
+                }).join('');
+            });
+        },
+        more() {
+            h3('Progress');
+            const bar = el('div', 'bar', '<i></i>');
+            const stats = el('div', 'stats');
+            h3('Code');
+            const code = el('input'); code.type = 'text'; code.placeholder = 'Enter a code';
+            const go = el('button', 'big plain', 'Redeem');
+            go.addEventListener('click', () => { modal(`<h2>Code</h2><p>${redeem(code.value)}</p>`); code.value = ''; update(); });
+            h3('Save');
+            const box = el('textarea'); box.placeholder = 'Export puts your save here. To import, paste a save and press Import.';
+            el('button', 'big plain', 'Export save').addEventListener('click', () => { save(); box.value = btoa(unescape(encodeURIComponent(JSON.stringify(s)))); box.select(); });
+            el('button', 'big plain', 'Import save').addEventListener('click', () => {
                 try {
-                    apply(JSON.parse(decodeURIComponent(escape(atob($('saveBox').value.trim())))));
-                    s.row = makeRow(s.depth); save(); buildPanel();
+                    apply(JSON.parse(decodeURIComponent(escape(atob(box.value.trim())))));
+                    s.row = makeRow(s.depth); fight = null; applyRealm(); save(); buildPanel();
                     modal('<h2>Save imported</h2><p>Your descent continues.</p>');
                 } catch (e) { modal('<h2>That did not work</h2><p>The text is not a save from this game.</p>'); }
-            };
-            $('wipe').onclick = e => {
-                const b = e.currentTarget;
-                if (b.dataset.arm) { s = fresh(); s.row = makeRow(0); save(); buildPanel(); }
-                else { b.dataset.arm = '1'; b.textContent = 'Tap again to erase everything'; setTimeout(() => { delete b.dataset.arm; b.textContent = 'Erase everything'; }, 3000); }
-            };
+            });
+            armed(() => 'Erase everything', () => true, () => { s = fresh(); s.row = makeRow(0); fight = null; applyRealm(); save(); buildPanel(); }, 'danger');
+            para('The game saves by itself in this browser. Tap a block to strike it yourself; a glowing block pays a bonus when you tap it.');
+            el('p', 'note', 'Looking for the previous game? <a href="evolve-classic/">Evolve is still here</a>, with your save.');
             refs.push(() => {
-                $('stats').innerHTML = [
-                    ['Depth', s.depth + ' m'], ['Deepest ever', s.bestEver + ' m'],
+                const pct = completion();
+                bar.firstChild.style.width = (pct * 100).toFixed(1) + '%';
+                stats.innerHTML = [
+                    ['Completion', (pct * 100).toFixed(1) + '%'], ['Realm', s.realm],
+                    ['Depth', s.depth + ' m'], ['Deepest in this realm', s.bestEver + ' m'],
                     ['Damage per second', fmt(avgDps())], ['Strike damage', fmt(strikeDmg())],
                     ['Blocks broken', fmt(s.stats.blocks)], ['Taps', fmt(s.stats.taps)],
+                    ['Warden levels', s.warden], ['Fish caught', s.fishCaught],
                     ['Times resurfaced', s.resurfaced], ['Echoes earned', fmt(s.echoTotal)],
                     ['Time in this descent', fmtTime(s.stats.runTime)], ['Time played', fmtTime(s.stats.time)],
                 ].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
             });
-        }
+        },
+    };
+    function buildPanel() {
+        panel.innerHTML = ''; refs = [];
+        $('bulk').hidden = !['rig', 'workshop', 'echoes'].includes(tab);
+        TABS[tab]();
         update();
     }
+
+    // The buttons under the shaft: charges, spells, the gift.
+    const actions = $('actions');
+    let actSig = '';
+    function buildActions() {
+        const list = [];
+        for (const k in CHARGES) if (s.charges[k]) list.push(['c', k]);
+        for (const k in SPELLS) if (s.warden >= SPELLS[k].warden) list.push(['s', k]);
+        if (s.gift <= 0) list.push(['g', 'gift']);
+        const sig = list.map(x => x.join('')).join('|');
+        if (sig !== actSig) {
+            actSig = sig;
+            actions.innerHTML = list.map(([t, k]) => `<button class="act ${t === 's' ? 'spell' : t === 'g' ? 'gift' : ''}" data-t="${t}" data-k="${k}"><span></span><i></i></button>`).join('');
+        }
+        for (const b of actions.children) {
+            const t = b.dataset.t, k = b.dataset.k, label = b.firstChild, fill = b.lastChild;
+            if (t === 'c') {
+                const cd = s.cd[k], lit = s.buff[k] > 0;
+                label.textContent = lit ? `${CHARGES[k].n} ${Math.ceil(s.buff[k])}s` : cd > 0 ? `${CHARGES[k].n} ${Math.ceil(cd)}s` : CHARGES[k].n;
+                b.disabled = cd > 0; b.classList.toggle('lit', lit);
+                fill.style.width = (cd > 0 ? (1 - cd / chargeCd(k)) * 100 : 100) + '%';
+            } else if (t === 's') {
+                const lit = s.buff[k] > 0;
+                label.textContent = lit ? `${SPELLS[k].n} ${Math.ceil(s.buff[k])}s` : `${SPELLS[k].n} ${SPELLS[k].mana}`;
+                b.disabled = s.mana < SPELLS[k].mana || (k === 'skip' && !!fight); b.classList.toggle('lit', lit);
+                fill.style.width = Math.min(100, s.mana / SPELLS[k].mana * 100) + '%';
+            } else label.textContent = 'Gift!';
+        }
+    }
+    actions.addEventListener('click', e => {
+        const b = e.target.closest('.act');
+        if (!b) return;
+        if (b.dataset.t === 'c') useCharge(b.dataset.k);
+        else if (b.dataset.t === 's') castSpell(b.dataset.k);
+        else openGift();
+        update();
+    });
+
     let oreSig = '';
     function update() {
         $('depth').textContent = s.depth + ' m';
-        $('stratum').textContent = stratumName(s.depth);
+        $('stratum').textContent = (s.realm > 1 ? `Realm ${s.realm} · ` : '') + stratumName(s.depth);
         $('grit').textContent = fmt(s.grit);
         $('echoWrap').hidden = !(s.echoTotal > 0);
         $('echoes').textContent = fmt(s.echoes);
-        const sig = s.ores.map(n => n > 0 ? fmt(n) : '').join('|');
+        const sig = s.ores.map(n => n > 0 ? fmt(n) : '').join('|') + '|' + fmt(s.scales);
         if (sig !== oreSig) {
             oreSig = sig;
-            $('ores').innerHTML = s.ores.map((n, i) => n > 0 ? `<span class="ore"><i style="background:${STRATA[i].o}"></i>${fmt(n)} ${STRATA[i].ore}</span>` : '').join('');
+            $('ores').innerHTML = s.ores.map((n, i) => n > 0 ? `<span class="ore"><i style="background:${STRATA[i].o}"></i>${fmt(n)} ${STRATA[i].ore}</span>` : '').join('')
+                + (s.scales > 0 ? `<span class="ore"><i style="background:#7fb7d9"></i>${fmt(s.scales)} scales</span>` : '');
         }
-        document.querySelector('#tabs [data-tab="echoes"]').classList.toggle('ping', echoGain() > 0 && tab !== 'echoes');
+        const ping = {
+            echoes: echoGain() > 0 || realmReady(),
+            skills: SKILL_LIST.some(n => !sk(n.id) && (!n.prev || sk(n.prev)) && met(n.lock) && skillPoints() - skillSpent() >= n.cost),
+            camp: s.gift <= 0 || (s.fishing && s.fishing.state === 'bite') || (s.quest && s.quest.prog >= s.quest.goal),
+        };
+        for (const b of $('tabs').children) b.classList.toggle('ping', !!ping[b.dataset.tab] && tab !== b.dataset.tab);
+        buildActions();
         for (const f of refs) f();
     }
     $('tabs').addEventListener('click', e => {
@@ -556,6 +1124,7 @@
         if (!b) return;
         tab = b.dataset.tab;
         for (const x of $('tabs').children) x.classList.toggle('on', x === b);
+        b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
         buildPanel();
     });
     $('bulk').addEventListener('click', e => {
@@ -569,32 +1138,59 @@
     $('modalOk').onclick = () => { $('modal').hidden = true; };
 
     // ---------- Loop ----------
+    // Timers that run whether you watch or not.
+    function timers(dt) {
+        for (const k in s.cd) s.cd[k] = Math.max(0, s.cd[k] - dt);
+        for (const k in s.buff) s.buff[k] = Math.max(0, s.buff[k] - dt);
+        s.mana = Math.min(100, s.mana + dt);
+        s.gift = Math.max(0, s.gift - dt);
+        s.petCd = Math.max(0, s.petCd - dt);
+        if (s.pet && sk('a2') && s.petCd <= 0) petThePet();
+        const f = s.fishing;
+        if (f) {
+            f.t -= dt;
+            if (f.state === 'wait' && f.t <= 0) { f.state = 'bite'; f.t = 4; if (sk('a4')) reel(); }
+            else if (f.state === 'bite' && f.t <= 0) s.fishing = { state: 'caught', t: 2, text: 'It got away.' };
+            else if (f.state === 'caught' && f.t <= 0) s.fishing = null;
+        } else if (sk('a4') && s.warden >= 2) cast();
+    }
     function step(dt) {
         s.stats.time += dt; s.stats.runTime += dt;
+        timers(dt);
+        if (sk('a1')) for (const k in CHARGES) if (s.charges[k] && s.cd[k] <= 0) useCharge(k);
+        if (sk('a3')) { if (s.buff.quake <= 0) castSpell('quake'); if (s.buff.midas <= 0 && s.mana >= 90) castSpell('midas'); }
         strikeAcc += dt * up('speed');
         let n = Math.floor(strikeAcc);
         strikeAcc -= n;
-        if (n > 6) { hit(strikeDmg() * (1 + up('crit') * (up('critm') - 1)) * (n - 6), true); n = 6; }
+        if (n > 6) { hit(strikeDmg() * (1 + up('crit') * (critMult() - 1)) * (n - 6), true); n = 6; }
         while (n-- > 0) strike(false);
         const dd = droneDps() * dt;
         if (dd > 0) hit(dd, false);
+        if (fight) {
+            fight.t -= dt;
+            if (fight.hp <= 0) endFight(true);
+            else if (fight.t <= 0) endFight(false);
+        }
         // A glowing block now and then.
         nextResonant -= dt;
         if (resonant && (performance.now() > resonant.until || s.row.hp[resonant.col] <= 0)) resonant = null;
-        if (nextResonant <= 0 && !s.row.gate) {
+        if (nextResonant <= 0 && !s.row.gate && !fight) {
             const alive = s.row.hp.map((h, i) => h > 0 ? i : -1).filter(i => i >= 0);
             if (alive.length > 1) resonant = { col: alive[Math.floor(Math.random() * alive.length)], until: performance.now() + 10000 };
             nextResonant = 40 + Math.random() * 30;
         }
+        if (s.autoAscent && sk('a6') && !fight && echoGain() > 0 && s.stats.runTime - s.lastDeeper > 120) resurface(true);
         scroll = Math.max(0, scroll - dt * Math.max(6, up('speed') * 2));
         strikeAnim = Math.max(0, strikeAnim - dt * 9);
     }
     function away(seconds, announce) {
-        const capped = Math.min(seconds, 8 * 3600);
-        const res = simulate(capped, perk('lantern'));
+        const capped = Math.min(seconds, offlineCap());
+        if (fight) fight = null;
+        const res = simulate(capped, offlinePace());
         s.stats.time += capped; s.stats.runTime += capped;
+        timers(capped);
         if (announce && (res.rows > 0 || res.grit > 0)) {
-            modal(`<h2>The rig kept working</h2><p>You were away for <b>${fmtTime(seconds)}</b>${seconds > capped ? ' (the rig works for up to 8 hours)' : ''}.</p><p>It bored <b>${res.rows} m</b> deeper and gathered <b>${fmt(res.grit)} grit</b>, at ${Math.round(perk('lantern') * 100)}% of its usual pace.</p>`);
+            modal(`<h2>The rig kept working</h2><p>You were away for <b>${fmtTime(seconds)}</b>${seconds > capped ? ` (the rig works for up to ${offlineCap() / 3600} hours)` : ''}.</p><p>It bored <b>${res.rows} m</b> deeper and gathered <b>${fmt(res.grit)} grit</b>, at ${Math.round(offlinePace() * 100)}% of its usual pace.</p>`);
         }
     }
     let lastT = performance.now(), uiT = 0, saveT = 0;
@@ -614,6 +1210,7 @@
 
     load();
     resize();
+    applyRealm();
     const gone = (Date.now() - s.last) / 1000;
     if (s.stats.time > 0 && gone > 60) away(gone, true);
     for (const x of $('bulk').querySelectorAll('button')) x.classList.toggle('on', x.dataset.bulk === s.bulk);
@@ -621,5 +1218,8 @@
     requestAnimationFrame(frame);
 
     // For tests and the curious.
-    window.abyss = { get s() { return s; }, step, simulate, avgDps, buyUp, buyDrone, buyPerk, resurface, save, UPS, PERKS, costOf, echoGain, fmt };
+    window.abyss = {
+        get s() { return s; }, get fight() { return fight; }, step, simulate, avgDps, buyUp, buyDrone, buyPerk, buyCharge, buySkill, useCharge, castSpell,
+        challenge, resurface, nextRealm, unearth, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
+    };
 })();

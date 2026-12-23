@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b0d12">
     <title>Echoes of the Abyss</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0d12'/%3E%3Cpath d='M16 5l7 9-7 13-7-13z' fill='%23f2b84b'/%3E%3C/svg%3E">
-    <link rel="stylesheet" href="style.css?v=1">
+    <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div id="app">
@@ -21,11 +21,15 @@
         </div>
     </header>
     <canvas id="shaft" aria-label="The shaft. Tap a block to strike it."></canvas>
+    <div id="actions"></div>
     <div id="ores" aria-label="Ores"></div>
     <nav id="tabs">
         <button data-tab="rig" class="on">Rig</button>
-        <button data-tab="drones">Drones</button>
+        <button data-tab="workshop">Workshop</button>
+        <button data-tab="warden">Warden</button>
+        <button data-tab="skills">Skills</button>
         <button data-tab="echoes">Echoes</button>
+        <button data-tab="camp">Camp</button>
         <button data-tab="more">More</button>
     </nav>
     <div id="bulk">
@@ -37,6 +41,6 @@
     <section id="panel"></section>
 </div>
 <div id="modal" hidden><div class="box"><div id="modalBody"></div><button id="modalOk">Continue</button></div></div>
-<script src="game.js?v=1"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>
