@@ -137,6 +137,18 @@
         art: { n: 'Artifact crate', c: 200, d: 'one artifact, at random' },
         sp: { n: 'Skill tome', c: 250, d: '+1 skill point (up to 20 tomes)' },
     };
+    // Events: one runs at a time. The calendar features one for three days at a time, and the player may run any
+    // other instead. Each changes one rule and pays tokens for one activity; tokens fill a track of five rewards.
+    // Every event keeps its own tokens and track, and a finished track can be run again.
+    const EVENT_DAYS = 3;
+    const EVENTS = [
+        { id: 'meteor', n: 'Meteor Shower', rule: 'glowing blocks appear five times as often', earn: '3 tokens for every glowing block you tap or break' },
+        { id: 'rush', n: 'Gold Rush', rule: 'all grit ×3', earn: '1 token for every 20 blocks broken' },
+        { id: 'wrath', n: "Warden's Wrath", rule: 'the Warden pays double echoes', earn: '25 tokens for each Warden level beaten, 1 for each charge thrown' },
+        { id: 'thaw', n: 'Spring Thaw', rule: 'fish bite twice as fast', earn: '3 tokens for every fish caught' },
+        { id: 'swarm', n: 'Swarm Season', rule: 'drone damage ×2', earn: '1 token for every metre descended' },
+    ];
+    const EVENT_TRACK = [[10, '300 gems'], [30, 'five cards'], [75, 'an artifact'], [150, 'echoes'], [300, 'a trophy: +5% damage and grit, for good']];
     const CODES = { LANTERN: 'echoes', DEEPER: 'ore', FISHFRIEND: 'scales' };
 
     const isGate = d => d % GATE_EVERY === GATE_EVERY - 1;
@@ -186,6 +198,7 @@
             scales: 0, rod: 0, fishCaught: 0, fishing: null,
             gift: 600, codes: [],
             gems: 0, shop: {}, fast: false, tomes: 0,
+            ev: { pick: null, prog: {} }, trophies: 0,
             row: null, target: 0,
             stats: { blocks: 0, taps: 0, time: 0, runTime: 0, chargesUsed: 0 },
             last: Date.now(), bulk: '1',
@@ -214,7 +227,7 @@
     function apply(data) {
         const f = fresh();
         s = Object.assign(fresh(), data);
-        for (const k of ['up', 'perk', 'stats', 'charges', 'cd', 'buff']) s[k] = Object.assign(f[k], data[k]);
+        for (const k of ['up', 'perk', 'stats', 'charges', 'cd', 'buff', 'ev']) s[k] = Object.assign(f[k], data[k]);
         for (const k of ['ores', 'drones']) s[k] = STRATA.map((_, i) => (data[k] && data[k][i]) || 0);
         s.cards = f.cards.map((_, i) => (data.cards && data.cards[i]) || 0);
         for (const k of ['skills', 'arts', 'pets', 'shop']) s[k] = data[k] || {};
@@ -230,6 +243,25 @@
     const perk = k => PERKS[k].eff(s.perk[k]);
     const sk = id => !!s.skills[id];
     const pass = id => !!s.shop[id];
+    const featured = () => EVENTS[Math.floor(Date.now() / (EVENT_DAYS * 86400000)) % EVENTS.length];
+    const event = () => EVENTS.find(e => e.id === s.ev.pick) || featured();
+    const evOn = id => event().id === id;
+    const eventLeft = () => (Math.floor(Date.now() / (EVENT_DAYS * 86400000)) + 1) * EVENT_DAYS * 86400 - Date.now() / 1000;
+    // Tokens and claimed rewards of one event (the running one by default).
+    function evProg(id) {
+        id = id || event().id;
+        if (!s.ev.prog) s.ev.prog = {};
+        return s.ev.prog[id] || (s.ev.prog[id] = { tokens: 0, claimed: 0, part: 0 });
+    }
+    // Pays tokens for an activity, if it is the running event's activity. per: how many of it make one token.
+    function evTok(id, n, per) {
+        if (!evOn(id)) return;
+        const p = evProg(id);
+        p.part += n / (per || 1);
+        const whole = Math.floor(p.part);
+        p.part -= whole; p.tokens += whole;
+    }
+    const trophyMult = () => 1 + 0.05 * s.trophies;
     const art = id => s.arts[id] || 0;
     const cardTier = i => { let t = 0; for (const n of CARD_TIERS) if (s.cards[i] >= n) t++; return t; };
     // Even cards raise damage, odd cards raise grit, the last one (the Wanderer) raises both.
@@ -251,7 +283,7 @@
         return gives.includes(what) ? 1 + power : 1;
     }
     const dmgMult = () => perk('resonance') * (1 + 0.15 * art('compass')) * cardMult('dmg') * (sk('f1') ? 1.25 : 1) * (sk('f6') ? 2 : 1)
-        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1) * (pass('dmg') ? 2 : 1);
+        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1) * (pass('dmg') ? 2 : 1) * trophyMult();
     const strikeDmg = () => up('power') * dmgMult();
     const critMult = () => up('critm') * (1 + 0.2 * art('coin'));
     const gateMult = () => (1 + 0.25 * art('gatebreaker')) * (sk('f5') ? 2 : 1);
@@ -259,11 +291,11 @@
     function droneDps() {
         let m = 0;
         for (let i = 0; i < s.drones.length; i++) m += s.drones[i] * droneMult(i);
-        return m * strikeDmg() * perk('swarm') * (1 + 0.15 * art('husk')) * (sk('f3') ? 1.5 : 1) * petBonus('drone');
+        return m * strikeDmg() * perk('swarm') * (1 + 0.15 * art('husk')) * (sk('f3') ? 1.5 : 1) * petBonus('drone') * (evOn('swarm') ? 2 : 1);
     }
     const avgDps = () => strikeDmg() * up('speed') * (1 + up('crit') * (critMult() - 1)) + droneDps();
     const gritMult = () => up('yield') * perk('prospector') * (1 + 0.15 * art('scale')) * cardMult('grit') * (sk('o1') ? 1.25 : 1) * petBonus('grit')
-        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1) * (pass('grit') ? 2 : 1);
+        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1) * (pass('grit') ? 2 : 1) * trophyMult() * (evOn('rush') ? 3 : 1);
     const gritFor = d => gritAt(d) * gritMult();
     function oreAmount() {
         const n = (perk('oresense') + (sk('o3') ? 1 : 0) + (s.buff.lure > 0 ? s.charges.lure : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
@@ -317,6 +349,7 @@
         s.grit += gritFor(r.d) * (r.gate ? 10 : 1);
         s.stats.blocks++;
         quest('blocks', 1);
+        evTok('rush', 1, 20);
         if (r.gate) addOre(r.d, 15 * oreAmount());
         else if (s.buff.lure > 0 || Math.random() < up('luck')) {
             addOre(r.d, oreAmount());
@@ -331,6 +364,7 @@
     function nextRow() {
         s.depth++;
         quest('rows', 1);
+        evTok('swarm', 1);
         if (s.depth > s.best) { s.best = s.depth; s.lastDeeper = s.stats.runTime; }
         if (s.depth > s.bestEver) s.bestEver = s.depth;
         s.row = makeRow(s.depth);
@@ -366,6 +400,7 @@
         const g = gritFor(s.row.d) * 60 * share;
         s.grit += g;
         addOre(s.row.d, 3 * oreAmount());
+        evTok('meteor', 3);
         note('RESONANCE +' + fmt(g), '#f2b84b');
         resonant = null;
     }
@@ -377,6 +412,7 @@
         s.cd[k] = chargeCd(k);
         s.stats.chargesUsed++;
         quest('charges', 1);
+        evTok('wrath', 1);
         if (k === 'blast') {
             const dmg = strikeDmg() * (20 + 10 * L);
             if (fight) hit(dmg * COLS, true);
@@ -428,7 +464,8 @@
         fight = null;
         if (!won) { modal(`<h2>The Warden holds</h2><p>Thirty seconds were not enough. Dig deeper, grow stronger, and come back.</p>`); return; }
         s.warden++;
-        const e = 2 * s.warden;
+        evTok('wrath', 25);
+        const e = 2 * s.warden * (evOn('wrath') ? 2 : 1);
         s.echoes += e; s.echoTotal += e;
         const unlocked = [];
         for (const id in PETS) if (PETS[id].unlock[0] === 'warden' && PETS[id].unlock[1] === s.warden) { givePet(id); unlocked.push(`the pet ${PETS[id].n}`); }
@@ -468,7 +505,7 @@
         s.scales -= 10;
         petXp(10);
     }
-    const biteTime = () => (4 + Math.random() * 6) * (sk('o5') ? 0.6 : 1);
+    const biteTime = () => (4 + Math.random() * 6) * (sk('o5') ? 0.6 : 1) * (evOn('thaw') ? 0.5 : 1);
     function cast() { if (s.warden >= 2 && !s.fishing) s.fishing = { state: 'wait', t: biteTime() }; }
     function reel() {
         const f = s.fishing;
@@ -478,6 +515,7 @@
         const n = Math.ceil(pick[2] * (1 + 0.2 * s.rod) * (1 + 0.15 * art('fossil')));
         s.scales += n; s.fishCaught++;
         quest('fish', 1);
+        evTok('thaw', 3);
         if (pick === FISH[3]) dropCard(s.depth, true);
         if (s.fishCaught === PETS.worm.unlock[1]) givePet('worm');
         s.fishing = { state: 'caught', t: 2, text: `${pick[0]}: +${n} scales${pick === FISH[3] ? ' and a card' : ''}` };
@@ -511,6 +549,7 @@
             s.grit += gritFor(r.d) * (r.gate ? 10 : alive);
             s.stats.blocks += alive;
             quest('blocks', alive);
+            evTok('rush', alive, 20);
             const n = (r.gate ? 15 : alive * up('luck')) * (perk('oresense') + (sk('o3') ? 1 : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
             const i = oreIdx(r.d);
             s.ores[i] += n;
@@ -622,6 +661,25 @@
         else if (id === 'echoes') { const e = Math.max(10, echoGain()); s.echoes += e; s.echoTotal += e; note(`+${fmt(e)} echoes`, '#6fe3d1'); }
         else if (id === 'art') { const ids = Object.keys(ARTS), a = ids[Math.floor(Math.random() * ids.length)]; s.arts[a] = art(a) + 1; modal(`<h2>${ARTS[a].n}</h2><p>Level ${art(a)}</p><p><b>${ARTS[a].d(art(a))}</b></p>`); }
         else s.tomes++;
+    }
+    function claimEvent() {
+        const p = evProg(), i = p.claimed;
+        if (i >= EVENT_TRACK.length || p.tokens < EVENT_TRACK[i][0]) return;
+        p.claimed++;
+        let text;
+        if (i === 0) { s.gems += 300; text = '300 gems'; }
+        else if (i === 1) { for (let k = 0; k < 5; k++) dropCard(s.depth, true); text = 'five cards'; }
+        else if (i === 2) { const ids = Object.keys(ARTS), a = ids[Math.floor(Math.random() * ids.length)]; s.arts[a] = art(a) + 1; text = `${ARTS[a].n}, now level ${art(a)}`; }
+        else if (i === 3) { const e = Math.max(25, echoGain()); s.echoes += e; s.echoTotal += e; text = fmt(e) + ' echoes'; }
+        else { s.trophies++; text = `a trophy. You have ${s.trophies}: +${5 * s.trophies}% damage and grit, for good`; }
+        modal(`<h2>${event().n}</h2><p>Reward ${i + 1} of ${EVENT_TRACK.length}: <b>${text}</b>.</p>`);
+    }
+    // Runs an event of the player's choice; null follows the calendar again.
+    function pickEvent(id) { s.ev.pick = id && id !== featured().id ? id : null; }
+    // Starts a finished track over, for its rewards again.
+    function rerunEvent() {
+        const p = evProg();
+        if (p.claimed >= EVENT_TRACK.length) { p.tokens = 0; p.claimed = 0; p.part = 0; }
     }
     function redeem(code) {
         code = code.trim().toUpperCase();
@@ -1065,6 +1123,39 @@
                 }).join('');
             });
         },
+        event() {
+            const head = el('div', 'row active', '<div class="info"><div class="name"></div><div class="desc"></div></div>');
+            const bar = el('div', 'bar', '<i></i>');
+            const info = el('p', 'note');
+            row(() => {
+                const p = evProg(), i = p.claimed, done = i >= EVENT_TRACK.length;
+                return {
+                    name: done ? 'Every reward claimed' : `Reward ${i + 1}: ${EVENT_TRACK[i][1]}`,
+                    desc: done ? 'run the event again for a new track' : `at <b>${EVENT_TRACK[i][0]}</b> tokens`,
+                    btn: done ? 'Run again' : 'Claim', off: !done && p.tokens < EVENT_TRACK[i][0],
+                };
+            }, () => { evProg().claimed >= EVENT_TRACK.length ? rerunEvent() : claimEvent(); }, 'echo');
+            const track = el('div', 'stats');
+            h3('All events');
+            para('The calendar features one event for three days at a time, but you may run whichever you like. Each event keeps its own tokens and rewards.');
+            for (const e of EVENTS) row(() => {
+                const p = evProg(e.id), on = evOn(e.id), feat = featured().id === e.id;
+                return {
+                    name: `${e.n}<small>${feat ? 'featured · ' + fmtTime(eventLeft()) + ' left' : ''}</small>`,
+                    desc: `${e.rule} · <b>${fmt(p.tokens)}</b> tokens, ${Math.min(p.claimed, EVENT_TRACK.length)} / ${EVENT_TRACK.length} rewards`,
+                    btn: on ? 'Running' : 'Run this', off: on, cls: on ? 'active' : '',
+                };
+            }, () => pickEvent(e.id));
+            refs.push(() => {
+                const e = event(), p = evProg(), i = p.claimed, goal = EVENT_TRACK[Math.min(i, EVENT_TRACK.length - 1)][0];
+                head.querySelector('.name').innerHTML = `${e.n}<small>${featured().id === e.id ? 'featured' : 'your choice'}</small>`;
+                head.querySelector('.desc').innerHTML = `<b>${e.rule}</b>`;
+                bar.firstChild.style.width = Math.min(100, p.tokens / goal * 100) + '%';
+                info.innerHTML = `<b style="color:var(--text)">${fmt(p.tokens)}</b> tokens. You earn ${e.earn}.`;
+                track.innerHTML = EVENT_TRACK.map(([t, r], k) => `<span>${k < i ? '✓' : t + ' tokens'}</span><span style="text-align:left">${r}</span>`).join('');
+                track.style.gridTemplateColumns = 'auto 1fr';
+            });
+        },
         store() {
             para('Everything other games sell, at the price it should have. Nothing here costs money, and nothing ever will.');
             h3('Passes');
@@ -1183,6 +1274,7 @@
         const ping = {
             echoes: echoGain() > 0 || realmReady(),
             skills: SKILL_LIST.some(n => !sk(n.id) && (!n.prev || sk(n.prev)) && met(n.lock) && skillPoints() - skillSpent() >= n.cost),
+            event: evProg().claimed < EVENT_TRACK.length && evProg().tokens >= EVENT_TRACK[evProg().claimed][0],
             camp: s.gift <= 0 || (s.fishing && s.fishing.state === 'bite') || (s.quest && s.quest.prog >= s.quest.goal),
         };
         for (const b of $('tabs').children) b.classList.toggle('ping', !!ping[b.dataset.tab] && tab !== b.dataset.tab);
@@ -1248,7 +1340,7 @@
         if (nextResonant <= 0 && !s.row.gate && !fight) {
             const alive = s.row.hp.map((h, i) => h > 0 ? i : -1).filter(i => i >= 0);
             if (alive.length > 1) resonant = { col: alive[Math.floor(Math.random() * alive.length)], until: performance.now() + 10000 };
-            nextResonant = 40 + Math.random() * 30;
+            nextResonant = (40 + Math.random() * 30) / (evOn('meteor') ? 5 : 1);
         }
         if (s.autoAscent && sk('a6') && !fight && echoGain() > 0 && s.stats.runTime - s.lastDeeper > 120) resurface(true);
         scroll = Math.max(0, scroll - dt * Math.max(6, up('speed') * 2));
@@ -1291,6 +1383,6 @@
     // For tests and the curious.
     window.abyss = {
         get s() { return s; }, get fight() { return fight; }, step, simulate, avgDps, buyUp, buyDrone, buyPerk, buyCharge, buySkill, useCharge, castSpell,
-        challenge, resurface, nextRealm, unearth, getPass, buyGemItem, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
+        challenge, resurface, nextRealm, unearth, getPass, buyGemItem, claimEvent, event, pickEvent, rerunEvent, evProg, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
     };
 })();

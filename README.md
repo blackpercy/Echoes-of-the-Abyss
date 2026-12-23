@@ -18,6 +18,10 @@ An idle mining game for the phone. A drill rig bores down a bottomless shaft, on
 - **Camp**: a gift every 10 minutes, five pets (one walks with you; pet it, feed it, name it, run its errands),
   fishing in the underground lake, and thirteen cards with four tiers each.
 - **Away**: the rig keeps working for up to 8 hours while the game is closed, at half pace (more with perks).
+- **Event**: the calendar features one of five events for three days at a time, and you may run any other
+  instead. Each keeps its own tokens and rewards, and a finished track can be run again. Each changes one rule (more glowing blocks, triple grit,
+  double Warden echoes, faster fishing, double drone damage) and pays tokens for one activity; tokens fill a
+  track of five rewards, ending in a trophy that gives +5% damage and grit for good.
 - **Store**: what such games sell for money, all free: permanent passes (double damage, grit and echoes, a
   faster and longer night shift, an auto-tapper, double game speed, a starter pack, a golden rig) and gems,
   free in any amount, for time skips, ore, cards, pet treats, echoes, artifacts and skill points.
