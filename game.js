@@ -115,6 +115,28 @@
     ];
     const FISH = [['Mudskipper', 0.70, 1], ['Lantern Eel', 0.22, 4], ['Glass Pike', 0.07, 15], ['Abyssal King', 0.01, 100]];
     const CARD_TIERS = [1, 5, 20, 60];
+    // The Store: what such games usually sell for money. Here every price is zero.
+    const PASSES = {
+        dmg: { n: 'Double Damage', d: 'all damage ×2, for good' },
+        grit: { n: 'Double Grit', d: 'all grit ×2, for good' },
+        echo: { n: 'Double Echoes', d: 'resurfacing gives twice the echoes' },
+        offline: { n: 'Night Shift', d: 'the rig works twice as fast while you are away, for up to 24 hours' },
+        tapper: { n: 'Auto-tapper', d: 'taps the shaft for you, 10 times a second' },
+        speed: { n: 'Overdrive', d: 'a switch that runs the whole game at double speed' },
+        skin: { n: 'Golden Rig', d: 'a gold finish for the rig. It does nothing else.' },
+        starter: { n: 'Starter Pack', d: 'now and after every reset: all four charges built and 3 of each known drone' },
+    };
+    const GEM_PACKS = [['A handful of gems', 100], ['A chest of gems', 1000], ['A vault of gems', 10000]];
+    const GEM_ITEMS = {
+        skip1: { n: 'Time skip: 1 hour', c: 50, d: 'an hour of digging at full pace, at once' },
+        skip8: { n: 'Time skip: 8 hours', c: 300, d: 'eight hours of digging at full pace, at once' },
+        ore: { n: 'Ore crate', c: 40, d: 'a hundred drops of ore from this stratum' },
+        cards: { n: 'Card pack', c: 100, d: 'five cards' },
+        petxp: { n: 'Pet treats', c: 50, d: '+100 xp for the pet with you' },
+        echoes: { n: 'Echo jar', c: 150, d: 'the echoes a resurface would give now, at least 10, without resurfacing' },
+        art: { n: 'Artifact crate', c: 200, d: 'one artifact, at random' },
+        sp: { n: 'Skill tome', c: 250, d: '+1 skill point (up to 20 tomes)' },
+    };
     const CODES = { LANTERN: 'echoes', DEEPER: 'ore', FISHFRIEND: 'scales' };
 
     const isGate = d => d % GATE_EVERY === GATE_EVERY - 1;
@@ -163,6 +185,7 @@
             pets: {}, pet: null, petCd: 0, quest: null,
             scales: 0, rod: 0, fishCaught: 0, fishing: null,
             gift: 600, codes: [],
+            gems: 0, shop: {}, fast: false, tomes: 0,
             row: null, target: 0,
             stats: { blocks: 0, taps: 0, time: 0, runTime: 0, chargesUsed: 0 },
             last: Date.now(), bulk: '1',
@@ -194,7 +217,7 @@
         for (const k of ['up', 'perk', 'stats', 'charges', 'cd', 'buff']) s[k] = Object.assign(f[k], data[k]);
         for (const k of ['ores', 'drones']) s[k] = STRATA.map((_, i) => (data[k] && data[k][i]) || 0);
         s.cards = f.cards.map((_, i) => (data.cards && data.cards[i]) || 0);
-        for (const k of ['skills', 'arts', 'pets']) s[k] = data[k] || {};
+        for (const k of ['skills', 'arts', 'pets', 'shop']) s[k] = data[k] || {};
         s.codes = data.codes || [];
     }
     function save() {
@@ -206,6 +229,7 @@
     const up = k => UPS[k].eff(s.up[k]);
     const perk = k => PERKS[k].eff(s.perk[k]);
     const sk = id => !!s.skills[id];
+    const pass = id => !!s.shop[id];
     const art = id => s.arts[id] || 0;
     const cardTier = i => { let t = 0; for (const n of CARD_TIERS) if (s.cards[i] >= n) t++; return t; };
     // Even cards raise damage, odd cards raise grit, the last one (the Wanderer) raises both.
@@ -227,7 +251,7 @@
         return gives.includes(what) ? 1 + power : 1;
     }
     const dmgMult = () => perk('resonance') * (1 + 0.15 * art('compass')) * cardMult('dmg') * (sk('f1') ? 1.25 : 1) * (sk('f6') ? 2 : 1)
-        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1);
+        * (1 + 0.1 * s.warden) * petBonus('dmg') * (s.buff.quake > 0 ? 3 : 1) * (pass('dmg') ? 2 : 1);
     const strikeDmg = () => up('power') * dmgMult();
     const critMult = () => up('critm') * (1 + 0.2 * art('coin'));
     const gateMult = () => (1 + 0.25 * art('gatebreaker')) * (sk('f5') ? 2 : 1);
@@ -239,19 +263,19 @@
     }
     const avgDps = () => strikeDmg() * up('speed') * (1 + up('crit') * (critMult() - 1)) + droneDps();
     const gritMult = () => up('yield') * perk('prospector') * (1 + 0.15 * art('scale')) * cardMult('grit') * (sk('o1') ? 1.25 : 1) * petBonus('grit')
-        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1);
+        * (s.buff.flare > 0 ? 2 + 0.2 * s.charges.flare : 1) * (s.buff.midas > 0 ? 4 : 1) * (pass('grit') ? 2 : 1);
     const gritFor = d => gritAt(d) * gritMult();
     function oreAmount() {
         const n = (perk('oresense') + (sk('o3') ? 1 : 0) + (s.buff.lure > 0 ? s.charges.lure : 0)) * (1 + 0.1 * art('canary')) * petBonus('ore');
         return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
     }
-    const echoGain = () => s.depth >= 50 ? Math.floor(Math.pow(s.depth / 25, 1.5) * (1 + 0.1 * art('fork')) * (sk('o6') ? 1.25 : 1) * Math.pow(4, s.realm - 1)) : 0;
+    const echoGain = () => s.depth >= 50 ? Math.floor(Math.pow(s.depth / 25, 1.5) * (1 + 0.1 * art('fork')) * (sk('o6') ? 1.25 : 1) * Math.pow(4, s.realm - 1) * (pass('echo') ? 2 : 1)) : 0;
     const chargeCd = k => CHARGES[k].cd * (sk('f4') ? 0.7 : 1) * (1 - Math.min(0.6, 0.04 * art('hourglass')));
-    const offlinePace = () => perk('lantern') + 0.05 * art('dream');
-    const offlineCap = () => (sk('a5') ? 16 : 8) * 3600;
+    const offlinePace = () => (perk('lantern') + 0.05 * art('dream')) * (pass('offline') ? 2 : 1);
+    const offlineCap = () => (pass('offline') ? 24 : sk('a5') ? 16 : 8) * 3600;
     const giftEvery = () => sk('o4') ? 300 : 600;
     const wardenHp = L => 4 * Math.pow(1.115, 25 * (L + 1)) * 250;
-    const skillPoints = () => Math.floor(s.bestEver / 10) + s.warden * 2 + (s.realm - 1) * 10;
+    const skillPoints = () => Math.floor(s.bestEver / 10) + s.warden * 2 + (s.realm - 1) * 10 + s.tomes;
     const skillSpent = () => SKILL_LIST.reduce((a, n) => a + (sk(n.id) ? n.cost : 0), 0);
     function met(lock) {
         if (!lock) return true;
@@ -555,6 +579,7 @@
         for (const k in s.buff) s.buff[k] = 0;
         s.depth = depth; s.best = depth; s.stats.runTime = 0; s.lastDeeper = 0;
         s.row = makeRow(depth); s.target = 0; resonant = null; fx = []; fight = null;
+        if (pass('starter')) starterPack();
     }
     function resurface(quiet) {
         const gain = echoGain();
@@ -574,6 +599,29 @@
         applyRealm();
         save(); buildPanel();
         modal(`<h2>Realm ${s.realm}</h2><p>Below the Abyss there is another sky. The rock here is far harder and far richer, and echoes are worth <b>${Math.pow(4, s.realm - 1)}×</b>.</p><p>Echoes, perks, artifacts, skills, cards and pets came with you. You also gain 10 skill points.</p>`);
+    }
+    function starterPack() {
+        for (const k in s.charges) if (!s.charges[k]) s.charges[k] = 1;
+        for (let i = 0; i < s.drones.length; i++) if (s.bestEver >= i * GATE_EVERY && s.drones[i] < 3) s.drones[i] = 3;
+    }
+    function getPass(id) {
+        if (pass(id)) return;
+        s.shop[id] = 1;
+        if (id === 'starter') starterPack();
+        if (id === 'speed') s.fast = true;
+        buildPanel();
+    }
+    function buyGemItem(id) {
+        const it = GEM_ITEMS[id];
+        if (s.gems < it.c || (id === 'sp' && s.tomes >= 20) || (id === 'petxp' && !s.pet) || (id.startsWith('skip') && fight)) return;
+        s.gems -= it.c;
+        if (id === 'skip1' || id === 'skip8') { const r = simulate(id === 'skip1' ? 3600 : 8 * 3600, 1); note(`+${r.rows} m, +${fmt(r.grit)} grit`, '#6fe3d1'); }
+        else if (id === 'ore') { addOre(s.depth, 100 * oreAmount()); note('Ore crate opened', '#6fe3d1'); }
+        else if (id === 'cards') { for (let i = 0; i < 5; i++) dropCard(s.depth, true); note('Five cards', '#6fe3d1'); }
+        else if (id === 'petxp') petXp(100);
+        else if (id === 'echoes') { const e = Math.max(10, echoGain()); s.echoes += e; s.echoTotal += e; note(`+${fmt(e)} echoes`, '#6fe3d1'); }
+        else if (id === 'art') { const ids = Object.keys(ARTS), a = ids[Math.floor(Math.random() * ids.length)]; s.arts[a] = art(a) + 1; modal(`<h2>${ARTS[a].n}</h2><p>Level ${art(a)}</p><p><b>${ARTS[a].d(art(a))}</b></p>`); }
+        else s.tomes++;
     }
     function redeem(code) {
         code = code.trim().toUpperCase();
@@ -708,9 +756,9 @@
         rigX = rigX === null ? tx : rigX + (tx - rigX) * Math.min(1, dt * 14);
         const poke = strikeAnim * 7, ry = rowY - 30 + poke + off * 0.2;
         cx.strokeStyle = '#59617a'; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(rigX, fight ? 46 : 0); cx.lineTo(rigX, ry - 12); cx.stroke();
-        cx.fillStyle = '#c9ced9'; cx.beginPath(); cx.roundRect(rigX - 13, ry - 14, 26, 20, 4); cx.fill();
+        cx.fillStyle = pass('skin') ? '#e9c14f' : '#c9ced9'; cx.beginPath(); cx.roundRect(rigX - 13, ry - 14, 26, 20, 4); cx.fill();
         cx.fillStyle = s.buff.quake > 0 ? '#b98cf2' : '#f2b84b'; cx.beginPath(); cx.arc(rigX, ry - 4, 4, 0, 7); cx.fill();
-        cx.fillStyle = '#8d94a6'; cx.beginPath(); cx.moveTo(rigX - 9, ry + 6); cx.lineTo(rigX + 9, ry + 6); cx.lineTo(rigX, ry + 26); cx.fill();
+        cx.fillStyle = pass('skin') ? '#b8902c' : '#8d94a6'; cx.beginPath(); cx.moveTo(rigX - 9, ry + 6); cx.lineTo(rigX + 9, ry + 6); cx.lineTo(rigX, ry + 26); cx.fill();
         if (!fight) {
             const lamp = cx.createRadialGradient(rigX, ry, 10, rigX, ry, cell * 2.6);
             lamp.addColorStop(0, 'rgba(242,184,75,.20)'); lamp.addColorStop(1, 'rgba(242,184,75,0)');
@@ -1017,6 +1065,28 @@
                 }).join('');
             });
         },
+        store() {
+            para('Everything other games sell, at the price it should have. Nothing here costs money, and nothing ever will.');
+            h3('Passes');
+            for (const id in PASSES) row(() => ({
+                name: PASSES[id].n, desc: PASSES[id].d,
+                btn: pass(id) ? 'Yours' : 'Free<small>get it</small>', off: pass(id), cls: pass(id) ? 'active' : '',
+            }), () => getPass(id), 'echo');
+            if (pass('speed')) {
+                const t = el('button', 'big plain');
+                t.addEventListener('click', () => { s.fast = !s.fast; update(); });
+                refs.push(() => { t.textContent = 'Overdrive: ' + (s.fast ? 'on (double speed)' : 'off'); });
+            }
+            h3('Gems');
+            const have = el('p', 'note');
+            refs.push(() => { have.innerHTML = `You have <b style="color:var(--echo)">${fmt(s.gems)}</b> gems.`; });
+            for (const [n, amount] of GEM_PACKS) row(() => ({ name: n, desc: `+${fmt(amount)} gems`, btn: 'Free<small>take it</small>' }), () => { s.gems += amount; }, 'echo');
+            h3('Spend gems');
+            for (const id in GEM_ITEMS) row(() => {
+                const it = GEM_ITEMS[id], full = id === 'sp' && s.tomes >= 20;
+                return { name: it.n + (id === 'sp' ? `<small>${s.tomes} / 20</small>` : ''), desc: it.d, btn: full ? 'Maxed' : `${it.c} gems`, off: full || s.gems < it.c || (id === 'petxp' && !s.pet) };
+            }, () => buyGemItem(id));
+        },
         more() {
             h3('Progress');
             const bar = el('div', 'bar', '<i></i>');
@@ -1166,6 +1236,7 @@
         while (n-- > 0) strike(false);
         const dd = droneDps() * dt;
         if (dd > 0) hit(dd, false);
+        if (pass('tapper')) hit(strikeDmg() * (1 + up('crit') * (critMult() - 1)) * (sk('f2') ? 3 : 1) * 10 * dt, false);
         if (fight) {
             fight.t -= dt;
             if (fight.hp <= 0) endFight(true);
@@ -1198,7 +1269,7 @@
         let dt = (now - lastT) / 1000;
         lastT = now;
         if (dt > 3) { away(dt, dt > 60); dt = 0; }
-        else if (dt > 0) step(Math.min(dt, 0.25));
+        else if (dt > 0) { step(Math.min(dt, 0.25)); if (s.fast && pass('speed')) step(Math.min(dt, 0.25)); }
         draw(Math.min(dt, 0.25));
         if ((uiT += dt) > 0.2) { uiT = 0; update(); }
         if ((saveT += dt) > 10) { saveT = 0; save(); }
@@ -1220,6 +1291,6 @@
     // For tests and the curious.
     window.abyss = {
         get s() { return s; }, get fight() { return fight; }, step, simulate, avgDps, buyUp, buyDrone, buyPerk, buyCharge, buySkill, useCharge, castSpell,
-        challenge, resurface, nextRealm, unearth, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
+        challenge, resurface, nextRealm, unearth, getPass, buyGemItem, openGift, cast, reel, redeem, completion, skillPoints, wardenHp, save, UPS, PERKS, costOf, echoGain, fmt, buildPanel,
     };
 })();
