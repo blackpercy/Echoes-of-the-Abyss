@@ -150,3 +150,8 @@ a { color: var(--lamp); }
 input[type=text] { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; margin-bottom: 8px; }
 
 [hidden] { display: none !important; }
+
+/* No double-tap zoom, and no text selection while tapping fast. Text fields still select. */
+html, body, button, canvas, #app * { touch-action: manipulation; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }

@@ -1534,6 +1534,8 @@
         if ((saveT += dt) > 10) { saveT = 0; save(); }
         requestAnimationFrame(frame);
     }
+    // Belt and braces against double-tap zoom, for browsers that ignore the stylesheet rule.
+    document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
     window.addEventListener('pagehide', save);
     window.addEventListener('resize', resize);
